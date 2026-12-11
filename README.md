@@ -1,6 +1,6 @@
 # ViralLens
 
-ViralLens is an AI-powered document intelligence platform built from scratch using a TypeScript monorepo architecture. In future phases, users will be able to upload PDF documents, index them with vector embeddings, and ask questions grounded in their documents using Retrieval-Augmented Generation (RAG).
+ViralLens is an AI-powered document intelligence platform built from scratch using a TypeScript monorepo architecture. Users can securely manage private PDF documents; later phases will add indexing and question answering grounded in those documents using Retrieval-Augmented Generation (RAG).
 
 ---
 
@@ -22,14 +22,15 @@ ViralLens is an AI-powered document intelligence platform built from scratch usi
 - **Supabase Admin Client** (`@supabase/supabase-js`)
 
 ### Shared (`packages/shared`)
-- Shared TypeScript interfaces for API contracts (`HealthCheckResponse`, `ApiErrorResponse`, `UserProfile`, `AuthMeResponse`)
+- Shared TypeScript interfaces for API contracts, including health, authentication, and document management
 
 ### Database & Auth
 - **Supabase PostgreSQL** & **Supabase Auth**
 - **pgvector** extension enabled for future RAG phases
 
-### Planned for Future Phases (Not Yet Implemented)
-- **Storage & Ingestion:** Supabase Storage PDF uploads, text extraction, chunking
+### Storage & AI
+- **Phase 2:** Private Supabase Storage PDF uploads and user-scoped document management
+- **Future phases:** PDF text extraction, chunking
 - **AI & RAG:** Embeddings generation, `pgvector` similarity search, Google Gemini API (`@google/genai`), conversation management
 
 ---
@@ -49,10 +50,10 @@ virallens/
 │   └── server/                 # Express REST API (port 5000)
 │       └── src/
 │           ├── config/         # Environment validation & Supabase admin client
-│           ├── controllers/    # HTTP request handlers (health, auth)
+│           ├── controllers/    # HTTP request handlers (health, auth, documents)
 │           ├── middleware/     # Request logging, requireAuth JWT guard, 404, error handling
-│           ├── routes/         # Modular API routers (/api/health, /api/auth/me)
-│           ├── services/       # Business logic layer
+│           ├── routes/         # Modular API routers (/api/health, /api/auth/me, /api/documents)
+│           ├── services/       # Auth, document storage and API business logic
 │           ├── utils/          # Custom error classes & helpers
 │           └── types/          # Express type augmentations (req.user)
 ├── packages/
@@ -104,6 +105,7 @@ npm install
    - `CORS_ORIGIN=http://localhost:3000`
    - `SUPABASE_URL=https://your-project-ref.supabase.co`
    - `SUPABASE_SERVICE_ROLE_KEY=your-supabase-service-role-key`
+   - `DOCUMENT_MAX_FILE_SIZE_MB=20` (optional; defaults to 20 MB, maximum 200 MB)
 
    **Frontend (`apps/web/.env.local`):**
    ```bash
@@ -120,7 +122,7 @@ npm install
 
 ## Applying Database Migrations
 
-Apply the SQL migration in `supabase/migrations/20261211000001_phase1_profiles_and_extensions.sql`:
+Apply the SQL migrations in order:
 
 - **Option A — Supabase CLI:**
   ```bash
@@ -128,14 +130,18 @@ Apply the SQL migration in `supabase/migrations/20261211000001_phase1_profiles_a
   supabase db push
   ```
 - **Option B — Supabase Dashboard SQL Editor:**
-  Open **SQL Editor** in your Supabase project, paste the contents of `supabase/migrations/20261211000001_phase1_profiles_and_extensions.sql`, and run it.
+  Run `supabase/migrations/20261211000001_phase1_profiles_and_extensions.sql`, then `supabase/migrations/20261211000002_phase2_documents_and_storage.sql`.
 
-This migration:
+The migrations:
 - Enables `pgcrypto` and `vector` (`pgvector`) extensions.
 - Creates `public.profiles` linked 1:1 to `auth.users(id)` (`ON DELETE CASCADE`).
 - Adds `handle_new_user()` trigger to automatically provision a profile on signup.
 - Adds `handle_updated_at()` trigger to maintain `updated_at`.
 - Enables Row Level Security (RLS) so authenticated users can only `SELECT` and `UPDATE` their own profile (`auth.uid() = id`).
+- Creates `public.documents` with owner-scoped RLS, indexes, lifecycle status checks, and cascading user ownership.
+- Creates the private `user-documents` Storage bucket, restricted to PDFs and 20 MB by default, with user-folder-scoped policies.
+
+The backend enforces `DOCUMENT_MAX_FILE_SIZE_MB` (default 20 MB, maximum 200 MB). If raising it above 20 MB, also raise the bucket `file_size_limit` in the Phase 2 migration/project configuration. The browser reads the configured limit from the authenticated documents-list response.
 
 ---
 
@@ -167,7 +173,7 @@ Run all commands from the repository root:
 
 ---
 
-## Current Implementation Status (Phase 1)
+## Current Implementation Status (Phase 2)
 
 **Implemented:**
 - Monorepo with `apps/web`, `apps/server`, and `packages/shared`
@@ -176,11 +182,18 @@ Run all commands from the repository root:
 - Next.js SSR middleware route protection and session refresh
 - Express `requireAuth` Bearer JWT verification and protected `GET /api/auth/me` endpoint
 - Public `GET /api/health` endpoint
+- Private PDF upload, list, detail, and delete endpoints under `/api/documents`
+- User-scoped storage paths and document metadata RLS
+- PDF extension, MIME type, signature, empty-file, and size validation
+- My Documents upload, progress, listing, refresh, and confirmed deletion UI
 
 **Not Yet Implemented (Future Phases):**
-- PDF file upload, Supabase Storage buckets, and text extraction
-- Document chunking, embedding generation, and `pgvector` similarity search
+- PDF text extraction, chunking, and document parsing
+- Embedding generation and `pgvector` similarity search
 - Google Gemini API integration, RAG chat, and conversation management
 
 **Known Limitations / Live Testing Note:**
-- Live end-to-end Supabase signup, login, password reset, and valid-JWT `/api/auth/me` flows require a configured Supabase project (`.env` and `.env.local`). Without live credentials, only local builds, typechecking, linting, unauthenticated redirects, and 401/startup validation checks can be executed.
+- Live signup/login and Phase 2 upload, RLS, and storage checks have not been performed in this implementation run. A read-only check of `public.profiles` using the configured backend key returned PostgreSQL permission error `42501`, so the Phase 1 database access configuration must be reviewed before live testing.
+- The Phase 2 migration must be applied after Phase 1. No document upload, PDF text extraction, or RAG functionality is implemented beyond secure storage and metadata management.
+- Future chunks and embeddings should reference `documents(id)` with `ON DELETE CASCADE`; the existing document-delete API removes the Storage object before deleting its metadata.
+- Deleting a document through the API removes its Storage object before its database record. If the record deletion fails, the API reports the partial failure and keeps the metadata for retry. Deleting an auth user cascades database rows but does not remove Storage objects; account deletion requires a separate cleanup workflow.

@@ -24,3 +24,32 @@ export interface AuthMeResponse {
   success: true;
   user: UserProfile;
 }
+
+export type DocumentStatus = "uploading" | "uploaded" | "failed";
+export const DEFAULT_DOCUMENT_MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024;
+
+export interface DocumentMetadata {
+  id: string;
+  filename: string;
+  mimeType: string;
+  fileSize: number;
+  status: DocumentStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DocumentListResponse {
+  success: true;
+  documents: DocumentMetadata[];
+  maxFileSizeBytes: number;
+}
+
+export interface DocumentResponse {
+  success: true;
+  document: DocumentMetadata;
+}
+
+export interface DeleteDocumentResponse {
+  success: true;
+  message: string;
+}

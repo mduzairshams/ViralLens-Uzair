@@ -1,6 +1,9 @@
 import type {
   ApiErrorResponse,
   AuthMeResponse,
+  DocumentListResponse,
+  DocumentMetadata,
+  DocumentResponse,
   HealthCheckResponse,
 } from "@virallens/shared";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -120,6 +123,88 @@ export async function authenticatedApiRequest<T>(
   });
 }
 
+export async function authenticatedApiUpload<T>(
+  endpoint: string,
+  body: FormData,
+  onProgress?: (progress: number) => void
+): Promise<T> {
+  const supabase = createSupabaseBrowserClient();
+  if (!supabase) {
+    throw new ApiClientError(
+      "Supabase authentication is not configured",
+      503,
+      "SUPABASE_NOT_CONFIGURED"
+    );
+  }
+
+  const {
+    data: { session },
+    error,
+  } = await supabase.auth.getSession();
+
+  if (error || !session?.access_token) {
+    throw new ApiClientError(
+      "Your session has expired. Please sign in again.",
+      401,
+      "SESSION_EXPIRED"
+    );
+  }
+
+  const normalizedEndpoint = endpoint.startsWith("/")
+    ? endpoint
+    : `/${endpoint}`;
+
+  return new Promise<T>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", `${getApiBaseUrl()}${normalizedEndpoint}`);
+    request.setRequestHeader(
+      "Authorization",
+      `Bearer ${session.access_token}`
+    );
+    request.responseType = "json";
+    request.timeout = 120_000;
+
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) {
+        onProgress(Math.round((event.loaded / event.total) * 100));
+      }
+    };
+
+    request.onload = () => {
+      const payload = request.response as
+        | (T & ApiErrorResponse)
+        | ApiErrorResponse
+        | null;
+
+      if (request.status < 200 || request.status >= 300) {
+        reject(
+          new ApiClientError(
+            payload?.message ||
+              `Request failed with status ${request.status}`,
+            request.status,
+            payload?.code
+          )
+        );
+        return;
+      }
+
+      resolve(payload as T);
+    };
+
+    request.onerror = () => {
+      reject(new ApiClientError("Unable to reach API server", 0, "NETWORK_ERROR"));
+    };
+    request.ontimeout = () => {
+      reject(new ApiClientError("Request timed out", 408, "REQUEST_TIMEOUT"));
+    };
+    request.onabort = () => {
+      reject(new ApiClientError("Upload was cancelled", 0, "UPLOAD_ABORTED"));
+    };
+
+    request.send(body);
+  });
+}
+
 export async function checkApiHealth(): Promise<HealthCheckResponse> {
   return apiRequest<HealthCheckResponse>("/health", {
     method: "GET",
@@ -129,5 +214,32 @@ export async function checkApiHealth(): Promise<HealthCheckResponse> {
 export async function fetchCurrentUserProfile(): Promise<AuthMeResponse> {
   return authenticatedApiRequest<AuthMeResponse>("/auth/me", {
     method: "GET",
+  });
+}
+
+export async function fetchDocuments(): Promise<DocumentListResponse> {
+  return authenticatedApiRequest<DocumentListResponse>(
+    "/documents",
+    { method: "GET" }
+  );
+}
+
+export async function uploadPdf(
+  file: File,
+  onProgress?: (progress: number) => void
+): Promise<DocumentMetadata> {
+  const body = new FormData();
+  body.append("file", file);
+  const response = await authenticatedApiUpload<DocumentResponse>(
+    "/documents",
+    body,
+    onProgress
+  );
+  return response.document;
+}
+
+export async function deleteDocument(documentId: string): Promise<void> {
+  await authenticatedApiRequest(`/documents/${encodeURIComponent(documentId)}`, {
+    method: "DELETE",
   });
 }

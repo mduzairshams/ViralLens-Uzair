@@ -1,15 +1,18 @@
 "use client";
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import {
   Activity,
   BookOpen,
+  CheckCircle2,
   FileText,
   FileUp,
-  Info,
+  Loader2,
   MessageSquareText,
   Upload,
 } from "lucide-react";
+import type { DocumentMetadata } from "@virallens/shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,32 +24,84 @@ import {
 } from "@/components/ui/card";
 import { EmptyState } from "@/components/shared/empty-state";
 import { useHealthCheck } from "@/hooks/use-health-check";
-import { getApiBaseUrl } from "@/lib/api";
+import { ApiClientError, fetchDocuments, getApiBaseUrl } from "@/lib/api";
 
-const STAT_PLACEHOLDERS = [
-  {
-    label: "Total Documents",
-    value: "0",
-    helper: "No PDFs uploaded yet",
-    icon: FileText,
-  },
-  {
-    label: "Indexed Pages",
-    value: "0",
-    helper: "Vector indexing not yet enabled",
-    icon: BookOpen,
-  },
-  {
-    label: "Questions Asked",
-    value: "0",
-    helper: "RAG chat available in future phase",
-    icon: MessageSquareText,
-  },
-] as const;
+function formatFileSize(fileSize: number): string {
+  if (fileSize < 1024 * 1024) {
+    return `${Math.max(1, Math.round(fileSize / 1024))} KB`;
+  }
+  return `${(fileSize / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function getDocumentErrorMessage(error: unknown): string {
+  if (error instanceof ApiClientError) {
+    return error.message;
+  }
+  return "Your documents could not be loaded. Please try again.";
+}
 
 export function DashboardOverview() {
+  const router = useRouter();
   const { status, data, error, lastCheckedAt, refresh } = useHealthCheck();
-  const [uploadNoticeOpen, setUploadNoticeOpen] = React.useState(false);
+  const [documents, setDocuments] = React.useState<DocumentMetadata[]>([]);
+  const [documentsLoading, setDocumentsLoading] = React.useState(true);
+  const [documentsError, setDocumentsError] = React.useState<string | null>(
+    null
+  );
+
+  React.useEffect(() => {
+    let isMounted = true;
+
+    const loadDocuments = async () => {
+      try {
+        const response = await fetchDocuments();
+        if (isMounted) {
+          setDocuments(response.documents);
+          setDocumentsError(null);
+        }
+      } catch (requestError) {
+        if (isMounted) {
+          setDocumentsError(getDocumentErrorMessage(requestError));
+        }
+      } finally {
+        if (isMounted) {
+          setDocumentsLoading(false);
+        }
+      }
+    };
+
+    void loadDocuments();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const stats = [
+    {
+      label: "Total Documents",
+      value: documentsLoading || documentsError ? "—" : String(documents.length),
+      helper: documentsError
+        ? "Document count unavailable"
+        : documentsLoading
+          ? "Loading documents"
+          : documents.length === 0
+            ? "No PDFs uploaded yet"
+            : "Private PDFs in your workspace",
+      icon: FileText,
+    },
+    {
+      label: "Indexed Pages",
+      value: "—",
+      helper: "PDF indexing is not enabled yet",
+      icon: BookOpen,
+    },
+    {
+      label: "Questions Asked",
+      value: "—",
+      helper: "Document chat is not enabled yet",
+      icon: MessageSquareText,
+    },
+  ] as const;
 
   return (
     <div className="space-y-6">
@@ -71,53 +126,22 @@ export function DashboardOverview() {
             <Button
               type="button"
               size="lg"
-              onClick={() => setUploadNoticeOpen((prev) => !prev)}
+              onClick={() => router.push("/documents")}
               className="w-full sm:w-auto"
             >
               <Upload className="h-4 w-4" />
               <span>Upload Document</span>
             </Button>
             <span className="text-xs text-muted-foreground">
-              PDF ingestion coming in upcoming phases
+              Secure PDF uploads are available
             </span>
           </div>
         </CardContent>
       </Card>
 
-      {/* Phase 0 notice when user clicks Upload */}
-      {uploadNoticeOpen ? (
-        <div
-          role="status"
-          className="flex items-start justify-between gap-4 rounded-xl border border-primary/20 bg-accent/70 p-4 text-sm text-foreground"
-        >
-          <div className="flex items-start gap-3">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-            <div>
-              <p className="font-medium">
-                Document upload is scheduled for a future phase
-              </p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Phase 0 establishes the monorepo, UI shell, and Express API
-                health endpoint. Storage, PDF parsing, and embeddings will be
-                added next.
-              </p>
-            </div>
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => setUploadNoticeOpen(false)}
-          >
-            Dismiss
-          </Button>
-        </div>
-      ) : null}
-
-      {/* Document statistics placeholders */}
       <section aria-label="Document statistics">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {STAT_PLACEHOLDERS.map((stat) => {
+          {stats.map((stat) => {
             const Icon = stat.icon;
             return (
               <Card
@@ -146,31 +170,101 @@ export function DashboardOverview() {
         </div>
       </section>
 
-      {/* Main grid: Recent documents empty state + Backend connectivity */}
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-3 lg:col-span-2">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-foreground">
               Recent Documents
             </h3>
-            <span className="text-xs text-muted-foreground">0 items</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => router.push("/documents")}
+              className="h-7 px-2 text-xs"
+            >
+              View all
+            </Button>
           </div>
 
-          <EmptyState
-            icon={FileUp}
-            title="No documents uploaded yet"
-            description="Your document library is currently empty. Once PDF upload and indexing are enabled in the next phases, your uploaded files and processing status will appear here."
-            action={
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setUploadNoticeOpen(true)}
-              >
-                <Upload className="h-4 w-4" />
-                <span>Upload Your First PDF</span>
-              </Button>
-            }
-          />
+          {documentsLoading ? (
+            <Card>
+              <CardContent className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Loading your documents…
+              </CardContent>
+            </Card>
+          ) : documentsError ? (
+            <Card>
+              <CardContent className="space-y-3 p-5">
+                <p role="alert" className="text-sm text-rose-700">
+                  {documentsError}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => router.push("/documents")}
+                >
+                  Open My Documents
+                </Button>
+              </CardContent>
+            </Card>
+          ) : documents.length === 0 ? (
+            <EmptyState
+              icon={FileUp}
+              title="No documents uploaded yet"
+              description="Your private PDF library is empty. Upload a PDF to get started."
+              action={
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => router.push("/documents")}
+                >
+                  <Upload className="h-4 w-4" />
+                  <span>Upload Your First PDF</span>
+                </Button>
+              }
+            />
+          ) : (
+            <Card>
+              <CardContent className="divide-y divide-border p-0">
+                {documents.slice(0, 4).map((document) => (
+                  <div
+                    key={document.id}
+                    className="flex items-center gap-3 px-4 py-3.5"
+                  >
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent text-primary">
+                      {document.status === "uploaded" ? (
+                        <CheckCircle2 className="h-4 w-4" />
+                      ) : (
+                        <FileText className="h-4 w-4" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-foreground">
+                        {document.filename}
+                      </p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {formatFileSize(document.fileSize)} ·{" "}
+                        {new Date(document.createdAt).toLocaleDateString()}
+                      </p>
+                    </div>
+                    <Badge
+                      variant={
+                        document.status === "uploaded"
+                          ? "success"
+                          : document.status === "failed"
+                            ? "destructive"
+                            : "warning"
+                      }
+                    >
+                      {document.status}
+                    </Badge>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
         </div>
 
         <div className="space-y-3">

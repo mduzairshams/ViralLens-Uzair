@@ -1,5 +1,6 @@
 import dotenv from "dotenv";
 import path from "node:path";
+import { DEFAULT_DOCUMENT_MAX_FILE_SIZE_BYTES } from "@virallens/shared";
 
 dotenv.config({ path: path.resolve(process.cwd(), ".env") });
 
@@ -9,6 +10,18 @@ interface EnvConfig {
   corsOrigins: string[];
   supabaseUrl: string;
   supabaseServiceRoleKey: string;
+  documentMaxFileSizeBytes: number;
+}
+const MAX_DOCUMENT_MAX_FILE_SIZE_MB = 200;
+
+function parseDocumentMaxFileSizeBytes(value: string | undefined): number {
+  const parsed =
+    value === undefined
+      ? DEFAULT_DOCUMENT_MAX_FILE_SIZE_BYTES / (1024 * 1024)
+      : Number(value);
+  return Number.isFinite(parsed) && parsed > 0
+    ? Math.floor(parsed * 1024 * 1024)
+    : Number.NaN;
 }
 
 function parsePort(value: string | undefined, fallback: number): number {
@@ -56,6 +69,9 @@ export const env: EnvConfig = {
   corsOrigins: parseCorsOrigins(process.env.CORS_ORIGIN),
   supabaseUrl: process.env.SUPABASE_URL?.trim() || "",
   supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || "",
+  documentMaxFileSizeBytes: parseDocumentMaxFileSizeBytes(
+    process.env.DOCUMENT_MAX_FILE_SIZE_MB
+  ),
 };
 
 /**
@@ -73,6 +89,17 @@ export function validateEnv(): void {
 
   if (!env.supabaseServiceRoleKey) {
     issues.push("SUPABASE_SERVICE_ROLE_KEY is missing");
+  }
+
+  if (
+    !Number.isFinite(env.documentMaxFileSizeBytes) ||
+    env.documentMaxFileSizeBytes < 1 ||
+    env.documentMaxFileSizeBytes >
+      MAX_DOCUMENT_MAX_FILE_SIZE_MB * 1024 * 1024
+  ) {
+    issues.push(
+      `DOCUMENT_MAX_FILE_SIZE_MB must be greater than 0 and no more than ${MAX_DOCUMENT_MAX_FILE_SIZE_MB}`
+    );
   }
 
   if (env.corsOrigins.length === 0) {
