@@ -1,4 +1,9 @@
-import type { ApiErrorResponse, HealthCheckResponse } from "@virallens/shared";
+import type {
+  ApiErrorResponse,
+  AuthMeResponse,
+  HealthCheckResponse,
+} from "@virallens/shared";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 const DEFAULT_API_URL = "http://localhost:5000/api";
 const REQUEST_TIMEOUT_MS = 5000;
@@ -76,8 +81,53 @@ export async function apiRequest<T>(
   }
 }
 
+/**
+ * Sends an authenticated API request by automatically attaching the active
+ * Supabase Bearer access token. Handles missing or expired sessions cleanly.
+ */
+export async function authenticatedApiRequest<T>(
+  endpoint: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const supabase = createSupabaseBrowserClient();
+  if (!supabase) {
+    throw new ApiClientError(
+      "Supabase authentication is not configured",
+      503,
+      "SUPABASE_NOT_CONFIGURED"
+    );
+  }
+
+  const {
+    data: { session },
+    error,
+  } = await supabase.auth.getSession();
+
+  if (error || !session?.access_token) {
+    throw new ApiClientError(
+      "Your session has expired. Please sign in again.",
+      401,
+      "SESSION_EXPIRED"
+    );
+  }
+
+  return apiRequest<T>(endpoint, {
+    ...options,
+    headers: {
+      ...options.headers,
+      Authorization: `Bearer ${session.access_token}`,
+    },
+  });
+}
+
 export async function checkApiHealth(): Promise<HealthCheckResponse> {
   return apiRequest<HealthCheckResponse>("/health", {
+    method: "GET",
+  });
+}
+
+export async function fetchCurrentUserProfile(): Promise<AuthMeResponse> {
+  return authenticatedApiRequest<AuthMeResponse>("/auth/me", {
     method: "GET",
   });
 }

@@ -1,5 +1,14 @@
 import { createApp } from "./app";
-import { env } from "./config/env";
+import { env, validateEnv } from "./config/env";
+
+try {
+  validateEnv();
+} catch (error) {
+  console.error(
+    error instanceof Error ? error.message : "Environment validation failed"
+  );
+  process.exit(1);
+}
 
 const app = createApp();
 

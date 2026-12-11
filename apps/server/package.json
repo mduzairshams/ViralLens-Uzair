@@ -12,6 +12,7 @@
     "lint": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.49.1",
     "@virallens/shared": "*",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
