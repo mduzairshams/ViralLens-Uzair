@@ -1,0 +1,646 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import {
+  AlertCircle,
+  BookOpen,
+  FileText,
+  History,
+  Loader2,
+  MessageSquarePlus,
+  MessageSquareText,
+  Send,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
+import type {
+  ChatMessage,
+  CitationSource,
+  ConversationSummary,
+  DocumentChunk,
+  DocumentMetadata,
+} from "@virallens/shared";
+import {
+  ApiClientError,
+  deleteConversation,
+  fetchConversationDetail,
+  fetchConversations,
+  fetchDocumentChunks,
+  fetchDocuments,
+  sendChatMessage,
+} from "@/lib/api";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { EmptyState } from "@/components/shared/empty-state";
+import { cn } from "@/lib/utils";
+
+function getErrorMessage(error: unknown): string {
+  if (error instanceof ApiClientError) {
+    return error.message;
+  }
+  return "Something went wrong. Please try again.";
+}
+
+function formatPageRange(pageStart: number, pageEnd: number): string {
+  return pageStart === pageEnd
+    ? `Page ${pageStart}`
+    : `Pages ${pageStart}–${pageEnd}`;
+}
+
+function formatDateLabel(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+  }).format(date);
+}
+
+function isDocumentReady(document: DocumentMetadata): boolean {
+  return document.status === "ready" || document.status === "processed";
+}
+
+export function ChatWorkspace() {
+  const [conversations, setConversations] = React.useState<ConversationSummary[]>(
+    []
+  );
+  const [activeConversationId, setActiveConversationId] = React.useState<
+    string | null
+  >(null);
+  const [messages, setMessages] = React.useState<ChatMessage[]>([]);
+  const [readyDocuments, setReadyDocuments] = React.useState<
+    DocumentMetadata[]
+  >([]);
+  const [selectedDocumentId, setSelectedDocumentId] =
+    React.useState<string>("");
+
+  const [inputValue, setInputValue] = React.useState("");
+  const [isInitialLoading, setIsInitialLoading] = React.useState(true);
+  const [isLoadingMessages, setIsLoadingMessages] = React.useState(false);
+  const [isSending, setIsSending] = React.useState(false);
+  const [deletingId, setDeletingId] = React.useState<string | null>(null);
+  const [mobileHistoryOpen, setMobileHistoryOpen] = React.useState(false);
+  const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
+
+  // Citation preview state (authenticated chunk viewer, no public storage URLs)
+  const [activeCitation, setActiveCitation] =
+    React.useState<CitationSource | null>(null);
+  const [previewChunks, setPreviewChunks] = React.useState<DocumentChunk[]>([]);
+  const [isLoadingPreview, setIsLoadingPreview] = React.useState(false);
+  const [previewError, setPreviewError] = React.useState<string | null>(null);
+
+  const messagesEndRef = React.useRef<HTMLDivElement>(null);
+
+  const scrollToBottom = React.useCallback(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, []);
+
+  React.useEffect(() => {
+    scrollToBottom();
+  }, [messages.length, isSending, scrollToBottom]);
+
+  const loadWorkspaceData = React.useCallback(async () => {
+    setIsInitialLoading(true);
+    try {
+      const [convList, docResult] = await Promise.all([
+        fetchConversations(),
+        fetchDocuments(),
+      ]);
+      setConversations(convList);
+      setReadyDocuments(docResult.documents.filter(isDocumentReady));
+      setErrorMessage(null);
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error));
+    } finally {
+      setIsInitialLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void loadWorkspaceData();
+  }, [loadWorkspaceData]);
+
+  const handleSelectConversation = async (conversationId: string) => {
+    setActiveConversationId(conversationId);
+    setMobileHistoryOpen(false);
+    setErrorMessage(null);
+    setIsLoadingMessages(true);
+    try {
+      const detail = await fetchConversationDetail(conversationId);
+      setMessages(detail.messages);
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error));
+    } finally {
+      setIsLoadingMessages(false);
+    }
+  };
+
+  const handleNewConversation = () => {
+    setActiveConversationId(null);
+    setMessages([]);
+    setErrorMessage(null);
+    setMobileHistoryOpen(false);
+  };
+
+  const handleDeleteConversation = async (
+    event: React.MouseEvent,
+    conversationId: string
+  ) => {
+    event.stopPropagation();
+    setDeletingId(conversationId);
+    setErrorMessage(null);
+    try {
+      await deleteConversation(conversationId);
+      setConversations((prev) => prev.filter((c) => c.id !== conversationId));
+      if (activeConversationId === conversationId) {
+        setActiveConversationId(null);
+        setMessages([]);
+      }
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error));
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handleOpenCitation = async (citation: CitationSource) => {
+    setActiveCitation(citation);
+    setPreviewError(null);
+    setIsLoadingPreview(true);
+    try {
+      const pageOffset = Math.floor(citation.chunkIndex / 10) * 10;
+      const result = await fetchDocumentChunks(
+        citation.documentId,
+        10,
+        pageOffset
+      );
+      setPreviewChunks(result.chunks);
+    } catch (error) {
+      setPreviewChunks([]);
+      setPreviewError(getErrorMessage(error));
+    } finally {
+      setIsLoadingPreview(false);
+    }
+  };
+
+  const handleSendMessage = async () => {
+    const trimmed = inputValue.trim();
+    if (!trimmed || isSending) {
+      return;
+    }
+
+    setIsSending(true);
+    setErrorMessage(null);
+
+    try {
+      const response = await sendChatMessage({
+        conversationId: activeConversationId ?? undefined,
+        message: trimmed,
+        documentId: selectedDocumentId || undefined,
+      });
+
+      setInputValue("");
+      setActiveConversationId(response.conversation.id);
+      setMessages((prev) => [
+        ...prev,
+        response.userMessage,
+        response.assistantMessage,
+      ]);
+
+      setConversations((prev) => {
+        const filtered = prev.filter((c) => c.id !== response.conversation.id);
+        return [response.conversation, ...filtered];
+      });
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error));
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      void handleSendMessage();
+    }
+  };
+
+  if (isInitialLoading) {
+    return (
+      <Card>
+        <CardContent className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          <span>Loading chat workspace…</span>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  if (readyDocuments.length === 0) {
+    return (
+      <EmptyState
+        icon={FileText}
+        title="No processed documents ready for chat"
+        description="Upload and process at least one PDF document so ViralLens can generate embeddings and answer questions grounded in your files."
+        action={
+          <Link href="/documents">
+            <Button>
+              <FileText className="h-4 w-4" />
+              <span>Go to My Documents</span>
+            </Button>
+          </Link>
+        }
+      />
+    );
+  }
+
+  const conversationListPanel = (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center justify-between border-b border-border p-3">
+        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          Conversations
+        </span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={handleNewConversation}
+          className="h-8 gap-1.5 px-2.5 text-xs"
+        >
+          <MessageSquarePlus className="h-3.5 w-3.5" />
+          <span>New chat</span>
+        </Button>
+      </div>
+
+      <div className="flex-1 space-y-1 overflow-y-auto p-2">
+        {conversations.length === 0 ? (
+          <p className="px-2 py-6 text-center text-xs text-muted-foreground">
+            No conversations yet. Ask a question to start one.
+          </p>
+        ) : (
+          conversations.map((conv) => {
+            const isActive = conv.id === activeConversationId;
+            return (
+              <div
+                key={conv.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => void handleSelectConversation(conv.id)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    void handleSelectConversation(conv.id);
+                  }
+                }}
+                className={cn(
+                  "group flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors",
+                  isActive
+                    ? "bg-accent text-accent-foreground"
+                    : "text-muted-foreground hover:bg-secondary/70 hover:text-foreground"
+                )}
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium text-foreground">
+                    {conv.title}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    {formatDateLabel(conv.updatedAt)}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={(e) => void handleDeleteConversation(e, conv.id)}
+                  disabled={deletingId === conv.id}
+                  aria-label={`Delete conversation ${conv.title}`}
+                  className="h-7 w-7 shrink-0 opacity-70 hover:text-destructive group-hover:opacity-100"
+                >
+                  {deletingId === conv.id ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-3.5 w-3.5" />
+                  )}
+                </Button>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="relative flex h-[calc(100vh-9rem)] min-h-[540px] overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+      {/* Desktop conversation sidebar */}
+      <aside className="hidden w-72 shrink-0 border-r border-border md:block">
+        {conversationListPanel}
+      </aside>
+
+      {/* Mobile conversation drawer */}
+      {mobileHistoryOpen ? (
+        <div className="fixed inset-0 z-50 flex md:hidden">
+          <div
+            className="fixed inset-0 bg-slate-900/35"
+            onClick={() => setMobileHistoryOpen(false)}
+            aria-hidden="true"
+          />
+          <div className="relative z-10 flex h-full w-72 flex-col bg-card shadow-lg">
+            <div className="flex items-center justify-between border-b border-border px-3 py-2">
+              <span className="text-xs font-semibold">History</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => setMobileHistoryOpen(false)}
+                aria-label="Close conversation history"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+            <div className="flex-1 overflow-hidden">
+              {conversationListPanel}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Main chat area */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Chat toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-background/50 px-4 py-3">
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setMobileHistoryOpen(true)}
+              className="md:hidden"
+            >
+              <History className="h-3.5 w-3.5" />
+              <span>History</span>
+            </Button>
+
+            <label
+              htmlFor="document-scope-select"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              Scope:
+            </label>
+            <select
+              id="document-scope-select"
+              value={selectedDocumentId}
+              onChange={(e) => setSelectedDocumentId(e.target.value)}
+              disabled={isSending}
+              className="h-8 max-w-[220px] rounded-md border border-input bg-card px-2.5 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-w-xs"
+            >
+              <option value="">
+                All ready documents ({readyDocuments.length})
+              </option>
+              {readyDocuments.map((doc) => (
+                <option key={doc.id} value={doc.id}>
+                  {doc.filename}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <Badge variant="outline" className="text-[11px]">
+            Grounded RAG
+          </Badge>
+        </div>
+
+        {/* Messages */}
+        <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
+          {errorMessage ? (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{errorMessage}</span>
+            </div>
+          ) : null}
+
+          {isLoadingMessages ? (
+            <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>Loading conversation…</span>
+            </div>
+          ) : messages.length === 0 ? (
+            <div className="flex h-full flex-col items-center justify-center py-10 text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent text-primary">
+                <MessageSquareText className="h-6 w-6" />
+              </div>
+              <h3 className="mt-4 text-base font-semibold text-foreground">
+                Ask a question about your documents
+              </h3>
+              <p className="mt-1.5 max-w-md text-sm text-muted-foreground">
+                ViralLens searches your processed PDFs with pgvector and
+                generates answers grounded in retrieved excerpts with verifiable
+                page citations.
+              </p>
+            </div>
+          ) : (
+            messages.map((msg) => {
+              const isUser = msg.role === "user";
+              return (
+                <div
+                  key={msg.id}
+                  className={cn(
+                    "flex flex-col gap-2",
+                    isUser ? "items-end" : "items-start"
+                  )}
+                >
+                  <div
+                    className={cn(
+                      "max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed sm:max-w-[78%]",
+                      isUser
+                        ? "bg-primary text-primary-foreground"
+                        : "border border-border bg-background text-foreground"
+                    )}
+                  >
+                    <p className="whitespace-pre-wrap break-words">
+                      {msg.content}
+                    </p>
+                  </div>
+
+                  {!isUser && msg.sources.length > 0 ? (
+                    <div className="w-full max-w-[88%] space-y-2 sm:max-w-[78%]">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Sources ({msg.sources.length})
+                      </p>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {msg.sources.map((source, idx) => (
+                          <button
+                            key={source.chunkId}
+                            type="button"
+                            onClick={() => void handleOpenCitation(source)}
+                            className="flex flex-col items-start rounded-lg border border-border bg-card p-2.5 text-left transition-colors hover:border-primary/40 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <div className="flex w-full items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1 truncate text-xs font-semibold text-foreground">
+                                <BookOpen className="h-3.5 w-3.5 shrink-0 text-primary" />
+                                <span className="truncate">
+                                  [{idx + 1}] {source.filename}
+                                </span>
+                              </span>
+                              <Badge
+                                variant="secondary"
+                                className="shrink-0 text-[10px]"
+                              >
+                                {formatPageRange(
+                                  source.pageStart,
+                                  source.pageEnd
+                                )}
+                              </Badge>
+                            </div>
+                            <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-muted-foreground">
+                              {source.excerpt}
+                            </p>
+                            <span className="mt-1.5 text-[10px] font-medium text-primary">
+                              {Math.round(source.similarity * 100)}% match ·
+                              Click to inspect
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })
+          )}
+
+          {isSending ? (
+            <div className="flex items-start">
+              <div className="flex items-center gap-2 rounded-2xl border border-border bg-background px-4 py-3 text-xs text-muted-foreground">
+                <Sparkles className="h-3.5 w-3.5 animate-pulse text-primary" />
+                <span>Searching documents and generating grounded answer…</span>
+              </div>
+            </div>
+          ) : null}
+
+          <div ref={messagesEndRef} />
+        </div>
+
+        {/* Input composer */}
+        <div className="border-t border-border bg-card p-3 sm:p-4">
+          <div className="flex items-end gap-2">
+            <textarea
+              rows={2}
+              value={inputValue}
+              onChange={(e) => setInputValue(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder="Ask a question about your uploaded PDFs… (Enter to send, Shift+Enter for new line)"
+              disabled={isSending}
+              className="min-h-[44px] max-h-36 flex-1 resize-none rounded-lg border border-input bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            />
+            <Button
+              type="button"
+              onClick={() => void handleSendMessage()}
+              disabled={isSending || !inputValue.trim()}
+              aria-label="Send message"
+              className="h-11 px-4"
+            >
+              {isSending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Send className="h-4 w-4" />
+              )}
+              <span className="hidden sm:inline">Send</span>
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* Clickable citation document preview modal */}
+      {activeCitation ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Source preview for ${activeCitation.filename}`}
+          className="fixed inset-0 z-50 flex items-center justify-end bg-slate-900/40 backdrop-blur-[1px]"
+        >
+          <div className="flex h-full w-full max-w-lg flex-col border-l border-border bg-card shadow-xl">
+            <div className="flex items-center justify-between border-b border-border px-5 py-4">
+              <div className="min-w-0">
+                <h3 className="truncate text-sm font-semibold text-foreground">
+                  {activeCitation.filename}
+                </h3>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Referenced:{" "}
+                  {formatPageRange(
+                    activeCitation.pageStart,
+                    activeCitation.pageEnd
+                  )}{" "}
+                  · Chunk {activeCitation.chunkIndex + 1}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => setActiveCitation(null)}
+                aria-label="Close source preview"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+
+            <div className="flex-1 space-y-3 overflow-y-auto p-5">
+              {isLoadingPreview ? (
+                <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Loading document excerpt…</span>
+                </div>
+              ) : previewError ? (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700"
+                >
+                  {previewError}
+                </div>
+              ) : (
+                previewChunks.map((chunk) => {
+                  const isCited = chunk.id === activeCitation.chunkId;
+                  return (
+                    <article
+                      key={chunk.id}
+                      className={cn(
+                        "rounded-lg border p-3.5 transition-colors",
+                        isCited
+                          ? "border-primary bg-accent/50"
+                          : "border-border bg-background"
+                      )}
+                    >
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-foreground">
+                          Chunk {chunk.chunkIndex + 1} ·{" "}
+                          {formatPageRange(chunk.pageStart, chunk.pageEnd)}
+                        </span>
+                        {isCited ? (
+                          <Badge variant="default" className="text-[10px]">
+                            Cited excerpt
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <pre className="whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-foreground">
+                        {chunk.content}
+                      </pre>
+                    </article>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

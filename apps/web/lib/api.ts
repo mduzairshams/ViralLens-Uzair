@@ -1,6 +1,12 @@
 import type {
   ApiErrorResponse,
   AuthMeResponse,
+  ChatRequest,
+  ChatResponse,
+  ConversationDetailResponse,
+  ConversationListResponse,
+  ConversationSummary,
+  DeleteConversationResponse,
   DocumentChunksResponse,
   DocumentListResponse,
   DocumentMetadata,
@@ -14,6 +20,7 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 const DEFAULT_API_URL = "http://localhost:5000/api";
 const REQUEST_TIMEOUT_MS = 5000;
 const DOCUMENT_PROCESSING_TIMEOUT_MS = 10 * 60 * 1000;
+const CHAT_REQUEST_TIMEOUT_MS = 60 * 1000;
 
 export function getApiBaseUrl(): string {
   const configured = process.env.NEXT_PUBLIC_API_URL?.trim();
@@ -287,4 +294,43 @@ export async function semanticSearch(
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export async function sendChatMessage(
+  payload: ChatRequest
+): Promise<ChatResponse> {
+  return authenticatedApiRequest<ChatResponse>(
+    "/chat",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    CHAT_REQUEST_TIMEOUT_MS
+  );
+}
+
+export async function fetchConversations(): Promise<ConversationSummary[]> {
+  const response = await authenticatedApiRequest<ConversationListResponse>(
+    "/conversations",
+    { method: "GET" }
+  );
+  return response.conversations;
+}
+
+export async function fetchConversationDetail(
+  conversationId: string
+): Promise<ConversationDetailResponse> {
+  return authenticatedApiRequest<ConversationDetailResponse>(
+    `/conversations/${encodeURIComponent(conversationId)}`,
+    { method: "GET" }
+  );
+}
+
+export async function deleteConversation(
+  conversationId: string
+): Promise<void> {
+  await authenticatedApiRequest<DeleteConversationResponse>(
+    `/conversations/${encodeURIComponent(conversationId)}`,
+    { method: "DELETE" }
+  );
 }

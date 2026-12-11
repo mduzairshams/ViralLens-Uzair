@@ -10,7 +10,7 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "tsc --noEmit -p tsconfig.json",
-    "test": "tsx --test test/documents-validation.test.ts test/pdf-processing.test.ts test/document-processing.test.ts test/gemini-embeddings.test.ts test/semantic-search.test.ts"
+    "test": "tsx --test test/documents-validation.test.ts test/pdf-processing.test.ts test/document-processing.test.ts test/gemini-embeddings.test.ts test/semantic-search.test.ts test/rag-generation.test.ts test/chat-rag.test.ts"
   },
   "dependencies": {
     "@google/genai": "^0.14.0",

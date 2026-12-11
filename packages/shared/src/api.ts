@@ -111,3 +111,62 @@ export interface SemanticSearchResponse {
   results: SemanticSearchResultItem[];
   total: number;
 }
+
+export interface CitationSource {
+  chunkId: string;
+  documentId: string;
+  filename: string;
+  chunkIndex: number;
+  pageStart: number;
+  pageEnd: number;
+  excerpt: string;
+  similarity: number;
+}
+
+export type ChatMessageRole = "user" | "assistant";
+
+export interface ChatMessage {
+  id: string;
+  conversationId: string;
+  role: ChatMessageRole;
+  content: string;
+  sources: CitationSource[];
+  createdAt: string;
+}
+
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ChatRequest {
+  conversationId?: string;
+  message: string;
+  documentId?: string;
+}
+
+export interface ChatResponse {
+  success: true;
+  conversation: ConversationSummary;
+  userMessage: ChatMessage;
+  assistantMessage: ChatMessage;
+  sources: CitationSource[];
+}
+
+export interface ConversationListResponse {
+  success: true;
+  conversations: ConversationSummary[];
+}
+
+export interface ConversationDetailResponse {
+  success: true;
+  conversation: ConversationSummary;
+  messages: ChatMessage[];
+}
+
+export interface DeleteConversationResponse {
+  success: true;
+  message: string;
+}

@@ -17,6 +17,10 @@ interface EnvConfig {
   geminiEmbeddingModel: string;
   geminiEmbeddingDimensions: number;
   geminiEmbeddingBatchSize: number;
+  geminiGenerationModel: string;
+  ragRetrievalLimit: number;
+  ragMaxContextChars: number;
+  ragHistoryWindow: number;
   documentMaxFileSizeBytes: number;
   documentChunkSize: number;
   documentChunkOverlap: number;
@@ -27,6 +31,10 @@ const DEFAULT_DOCUMENT_CHUNK_OVERLAP = 120;
 const MAX_DOCUMENT_CHUNK_SIZE = 10000;
 const DEFAULT_GEMINI_EMBEDDING_MODEL = "gemini-embedding-001";
 const DEFAULT_GEMINI_EMBEDDING_BATCH_SIZE = 20;
+const DEFAULT_GEMINI_GENERATION_MODEL = "gemini-3.5-flash-lite";
+const DEFAULT_RAG_RETRIEVAL_LIMIT = 6;
+const DEFAULT_RAG_MAX_CONTEXT_CHARS = 12000;
+const DEFAULT_RAG_HISTORY_WINDOW = 6;
 
 function parseDocumentMaxFileSizeBytes(value: string | undefined): number {
   const parsed =
@@ -102,6 +110,20 @@ export const env: EnvConfig = {
   geminiEmbeddingBatchSize: parseInteger(
     process.env.GEMINI_EMBEDDING_BATCH_SIZE,
     DEFAULT_GEMINI_EMBEDDING_BATCH_SIZE
+  ),
+  geminiGenerationModel:
+    process.env.GEMINI_GENERATION_MODEL?.trim() || DEFAULT_GEMINI_GENERATION_MODEL,
+  ragRetrievalLimit: parseInteger(
+    process.env.RAG_RETRIEVAL_LIMIT,
+    DEFAULT_RAG_RETRIEVAL_LIMIT
+  ),
+  ragMaxContextChars: parseInteger(
+    process.env.RAG_MAX_CONTEXT_CHARS,
+    DEFAULT_RAG_MAX_CONTEXT_CHARS
+  ),
+  ragHistoryWindow: parseInteger(
+    process.env.RAG_HISTORY_WINDOW,
+    DEFAULT_RAG_HISTORY_WINDOW
   ),
   documentMaxFileSizeBytes: parseDocumentMaxFileSizeBytes(
     process.env.DOCUMENT_MAX_FILE_SIZE_MB
