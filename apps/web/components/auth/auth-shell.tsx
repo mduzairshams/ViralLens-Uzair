@@ -1,13 +1,7 @@
 import * as React from "react";
 import Link from "next/link";
-import { Sparkles } from "lucide-react";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { InsighterWordmark } from "@/components/brand/insighter-logo";
+import { BRAND } from "@/lib/brand";
 
 interface AuthShellProps {
   title: string;
@@ -23,40 +17,41 @@ export function AuthShell({
   footer,
 }: AuthShellProps) {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-background via-background to-accent/40 px-4 py-12">
-      <div className="w-full max-w-md space-y-6">
-        {/* Brand Header */}
+    <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-12">
+      <div className="w-full max-w-[400px] space-y-8">
+        {/* Editorial brand header */}
         <div className="flex flex-col items-center text-center">
           <Link
             href="/"
-            className="flex items-center gap-2.5 focus-visible:outline-none"
+            aria-label={BRAND.name}
+            className="focus-visible:outline-none"
           >
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-sm">
-              <Sparkles className="h-5 w-5" />
-            </div>
-            <span className="text-xl font-semibold tracking-tight text-foreground">
-              ViralLens
-            </span>
+            <InsighterWordmark variant="dark" size="lg" />
           </Link>
-          <p className="mt-2 text-xs font-medium text-muted-foreground">
-            AI-Powered Document Intelligence
+          <p className="mt-2.5 text-xs tracking-wide text-muted-foreground">
+            {BRAND.tagline}
           </p>
         </div>
 
-        <Card className="border-border/90 shadow-md">
-          <CardHeader className="space-y-1.5 text-center">
-            <CardTitle className="text-xl">{title}</CardTitle>
-            <CardDescription>{description}</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {children}
-            {footer ? (
-              <div className="pt-2 text-center text-sm text-muted-foreground">
-                {footer}
-              </div>
-            ) : null}
-          </CardContent>
-        </Card>
+        {/* Crisp monochrome form surface */}
+        <div className="rounded-md border border-border bg-card p-6 sm:p-8">
+          <div className="mb-6 space-y-1.5">
+            <h1 className="font-serif text-2xl tracking-tight text-foreground">
+              {title}
+            </h1>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {description}
+            </p>
+          </div>
+
+          <div className="space-y-4">{children}</div>
+
+          {footer ? (
+            <div className="mt-6 border-t border-border pt-4 text-center text-xs text-muted-foreground">
+              {footer}
+            </div>
+          ) : null}
+        </div>
       </div>
     </div>
   );

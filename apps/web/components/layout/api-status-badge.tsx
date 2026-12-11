@@ -1,7 +1,6 @@
 "use client";
 
 import { RefreshCw } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useHealthCheck } from "@/hooks/use-health-check";
 import { cn } from "@/lib/utils";
@@ -11,36 +10,34 @@ export function ApiStatusBadge() {
 
   const statusConfig = {
     checking: {
-      label: "Checking API",
-      variant: "warning" as const,
-      dotClass: "bg-amber-500 animate-pulse",
+      label: "Checking",
+      dotClass: "border border-[#737373] bg-transparent animate-pulse",
       title: "Checking backend connectivity...",
     },
     connected: {
       label: "API Connected",
-      variant: "success" as const,
-      dotClass: "bg-emerald-500",
+      dotClass: "bg-[#111111]",
       title: data
         ? `${data.message} (${new Date(data.timestamp).toLocaleTimeString()})`
         : "Backend API is running",
     },
     offline: {
       label: "API Offline",
-      variant: "destructive" as const,
-      dotClass: "bg-rose-500",
+      dotClass: "border-[1.5px] border-[#111111] bg-transparent",
       title: error || "Backend API is unreachable",
     },
   }[status];
 
   return (
-    <div className="flex items-center gap-1.5" title={statusConfig.title}>
-      <Badge variant={statusConfig.variant} className="py-1 pl-2 pr-2.5">
-        <span
-          className={cn("h-2 w-2 rounded-full", statusConfig.dotClass)}
-          aria-hidden="true"
-        />
-        <span>{statusConfig.label}</span>
-      </Badge>
+    <div
+      className="inline-flex items-center gap-1.5 rounded border border-border bg-card px-2 py-1 text-[11px] font-medium text-foreground"
+      title={statusConfig.title}
+    >
+      <span
+        className={cn("h-1.5 w-1.5 rounded-full", statusConfig.dotClass)}
+        aria-hidden="true"
+      />
+      <span className="hidden sm:inline">{statusConfig.label}</span>
       <Button
         type="button"
         variant="ghost"
@@ -48,10 +45,10 @@ export function ApiStatusBadge() {
         onClick={() => void refresh()}
         disabled={status === "checking"}
         aria-label="Refresh backend connection status"
-        className="h-7 w-7 text-muted-foreground hover:text-foreground"
+        className="h-5 w-5 text-muted-foreground hover:text-foreground"
       >
         <RefreshCw
-          className={cn("h-3.5 w-3.5", status === "checking" && "animate-spin")}
+          className={cn("h-3 w-3", status === "checking" && "animate-spin")}
         />
       </Button>
     </div>

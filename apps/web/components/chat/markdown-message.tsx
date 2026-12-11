@@ -68,7 +68,7 @@ export const MarkdownMessage = React.memo(function MarkdownMessage({
       ),
       li: ({ children }) => <li className="leading-relaxed">{children}</li>,
       blockquote: ({ children }) => (
-        <blockquote className="my-2.5 border-l-2 border-primary/40 pl-3 text-muted-foreground italic">
+        <blockquote className="my-2.5 border-l-2 border-[#111111]/35 pl-3 text-muted-foreground italic">
           {children}
         </blockquote>
       ),
@@ -126,7 +126,7 @@ export const MarkdownMessage = React.memo(function MarkdownMessage({
               onClick={() => onCitationClick(source, sourceNumber)}
               title={`${source.filename} · ${pageLabel}`}
               aria-label={`Open Source ${sourceNumber}: ${source.filename}, ${pageLabel}`}
-              className="mx-0.5 inline-flex items-center rounded border border-primary/25 bg-accent/80 px-1.5 py-0.5 align-baseline text-[11px] font-medium text-primary transition-colors hover:border-primary/50 hover:bg-primary hover:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
+              className="mx-0.5 inline-flex items-center rounded border border-[#111111]/25 bg-background px-1.5 py-0.5 align-baseline text-[11px] font-medium text-[#111111] transition-colors hover:border-[#111111] hover:bg-[#111111] hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#111111] focus-visible:ring-offset-1"
             >
               [Source {sourceNumber}]
             </button>
@@ -143,7 +143,7 @@ export const MarkdownMessage = React.memo(function MarkdownMessage({
             href={safeUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+            className="font-medium text-foreground underline underline-offset-2 hover:text-muted-foreground"
           >
             {children}
           </a>

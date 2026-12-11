@@ -91,13 +91,13 @@ function LoginForm() {
   return (
     <AuthShell
       title="Welcome back"
-      description="Sign in to your ViralLens workspace"
+      description="Sign in to your Insighter workspace"
       footer={
         <>
           Don&apos;t have an account?{" "}
           <Link
             href="/signup"
-            className="font-medium text-primary hover:underline"
+            className="font-medium text-foreground underline underline-offset-4 hover:text-muted-foreground"
           >
             Create an account
           </Link>
@@ -107,9 +107,9 @@ function LoginForm() {
       {bannerMessage ? (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700"
+          className="flex items-start gap-2.5 rounded-md border border-[#111111]/25 bg-background p-3 text-xs text-foreground"
         >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-foreground" />
           <span>{bannerMessage}</span>
         </div>
       ) : null}

@@ -1,4 +1,6 @@
+import * as React from "react";
 import type { Metadata } from "next";
+import { GeometricLoader } from "@/components/brand/geometric-loader";
 import { ChatWorkspace } from "@/components/chat/chat-workspace";
 import { AppShell } from "@/components/layout/app-shell";
 
@@ -12,7 +14,15 @@ export default function ChatPage() {
       title="Chat"
       subtitle="Ask questions grounded in your uploaded documents"
     >
-      <ChatWorkspace />
+      <React.Suspense
+        fallback={
+          <div className="flex items-center justify-center rounded-md border border-border bg-card py-16">
+            <GeometricLoader label="Loading research workspace..." />
+          </div>
+        }
+      >
+        <ChatWorkspace />
+      </React.Suspense>
     </AppShell>
   );
 }

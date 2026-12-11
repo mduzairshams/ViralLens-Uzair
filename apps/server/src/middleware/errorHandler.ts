@@ -9,12 +9,26 @@ export function errorHandler(
   res: Response,
   _next: NextFunction
 ): void {
-  const isAppError = err instanceof AppError;
-  const statusCode = isAppError ? err.statusCode : 500;
-  const code = isAppError ? err.code : "INTERNAL_SERVER_ERROR";
+  const isJsonSyntaxError =
+    err instanceof SyntaxError &&
+    "status" in err &&
+    (err as { status?: unknown }).status === 400;
 
-  const message =
-    isAppError || env.nodeEnv !== "production"
+  const isAppError = err instanceof AppError;
+  const statusCode = isJsonSyntaxError
+    ? 400
+    : isAppError
+      ? err.statusCode
+      : 500;
+  const code = isJsonSyntaxError
+    ? "INVALID_JSON"
+    : isAppError
+      ? err.code
+      : "INTERNAL_SERVER_ERROR";
+
+  const message = isJsonSyntaxError
+    ? "Malformed JSON request body."
+    : isAppError || env.nodeEnv !== "production"
       ? err.message
       : "An unexpected error occurred";
 

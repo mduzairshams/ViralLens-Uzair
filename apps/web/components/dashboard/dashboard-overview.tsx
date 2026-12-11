@@ -1,30 +1,27 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Activity,
-  BookOpen,
-  CheckCircle2,
+  ArrowUpRight,
   FileText,
   FileUp,
   Loader2,
-  MessageSquareText,
+  MessageSquare,
   Upload,
 } from "lucide-react";
-import type { DocumentMetadata } from "@virallens/shared";
-import { Badge } from "@/components/ui/badge";
+import type { ConversationSummary, DocumentMetadata } from "@virallens/shared";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { EmptyState } from "@/components/shared/empty-state";
 import { useHealthCheck } from "@/hooks/use-health-check";
-import { ApiClientError, fetchDocuments, getApiBaseUrl } from "@/lib/api";
+import {
+  ApiClientError,
+  fetchConversations,
+  fetchDocuments,
+  getApiBaseUrl,
+} from "@/lib/api";
+import { BRAND } from "@/lib/brand";
 
 function formatFileSize(fileSize: number): string {
   if (fileSize < 1024 * 1024) {
@@ -33,324 +30,320 @@ function formatFileSize(fileSize: number): string {
   return `${(fileSize / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function getDocumentErrorMessage(error: unknown): string {
-  if (error instanceof ApiClientError) {
-    return error.message;
+function getStatusText(status: DocumentMetadata["status"]): string {
+  switch (status) {
+    case "ready":
+    case "processed":
+      return "Ready";
+    case "extracting":
+    case "processing":
+      return "Extracting";
+    case "embedding":
+      return "Embedding";
+    case "failed":
+      return "Failed";
+    case "uploaded":
+      return "Uploaded";
+    default:
+      return "Uploading";
   }
-  return "Your documents could not be loaded. Please try again.";
 }
 
 export function DashboardOverview() {
   const router = useRouter();
-  const { status, data, error, lastCheckedAt, refresh } = useHealthCheck();
+  const { status, data, error, refresh } = useHealthCheck();
   const [documents, setDocuments] = React.useState<DocumentMetadata[]>([]);
-  const [documentsLoading, setDocumentsLoading] = React.useState(true);
-  const [documentsError, setDocumentsError] = React.useState<string | null>(
-    null
+  const [conversations, setConversations] = React.useState<ConversationSummary[]>(
+    []
   );
+  const [isLoading, setIsLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     let isMounted = true;
 
-    const loadDocuments = async () => {
+    const loadWorkspace = async () => {
       try {
-        const response = await fetchDocuments();
+        const [docsRes, convsRes] = await Promise.all([
+          fetchDocuments(),
+          fetchConversations(),
+        ]);
         if (isMounted) {
-          setDocuments(response.documents);
-          setDocumentsError(null);
+          setDocuments(docsRes.documents);
+          setConversations(convsRes);
+          setLoadError(null);
         }
-      } catch (requestError) {
+      } catch (err) {
         if (isMounted) {
-          setDocumentsError(getDocumentErrorMessage(requestError));
+          setLoadError(
+            err instanceof ApiClientError
+              ? err.message
+              : "Workspace data could not be loaded."
+          );
         }
       } finally {
         if (isMounted) {
-          setDocumentsLoading(false);
+          setIsLoading(false);
         }
       }
     };
 
-    void loadDocuments();
+    void loadWorkspace();
     return () => {
       isMounted = false;
     };
   }, []);
 
-  const stats = [
-    {
-      label: "Total Documents",
-      value: documentsLoading || documentsError ? "—" : String(documents.length),
-      helper: documentsError
-        ? "Document count unavailable"
-        : documentsLoading
-          ? "Loading documents"
-          : documents.length === 0
-            ? "No PDFs uploaded yet"
-            : "Private PDFs in your workspace",
-      icon: FileText,
-    },
-    {
-      label: "Indexed Pages",
-      value: "—",
-      helper: "PDF indexing is not enabled yet",
-      icon: BookOpen,
-    },
-    {
-      label: "Questions Asked",
-      value: "—",
-      helper: "Document chat is not enabled yet",
-      icon: MessageSquareText,
-    },
-  ] as const;
+  const readyCount = documents.filter(
+    (d) => d.status === "ready" || d.status === "processed"
+  ).length;
 
   return (
-    <div className="space-y-6">
-      {/* Welcome hero card */}
-      <Card className="overflow-hidden border-border/80 bg-gradient-to-br from-card via-card to-accent/40">
-        <CardContent className="flex flex-col gap-6 p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
-          <div className="max-w-2xl space-y-2.5">
-            <Badge variant="default" className="w-fit">
-              Document Intelligence Platform
-            </Badge>
-            <h2 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-              Welcome to ViralLens
-            </h2>
-            <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
-              Upload PDF documents, build a searchable knowledge base, and
-              receive AI-generated answers grounded in your source material
-              using Retrieval-Augmented Generation.
-            </p>
-          </div>
+    <div className="space-y-8">
+      {/* Editorial workspace header */}
+      <section className="flex flex-col justify-between gap-6 border-b border-border pb-8 sm:flex-row sm:items-end">
+        <div className="max-w-2xl space-y-2.5">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            {BRAND.name} · {BRAND.tagline}
+          </p>
+          <h2 className="font-serif text-3xl tracking-tight text-foreground sm:text-4xl">
+            Your research workspace
+          </h2>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            {BRAND.description}
+          </p>
+        </div>
 
-          <div className="flex shrink-0 flex-col gap-2 sm:items-end">
-            <Button
-              type="button"
-              size="lg"
-              onClick={() => router.push("/documents")}
-              className="w-full sm:w-auto"
-            >
-              <Upload className="h-4 w-4" />
-              <span>Upload Document</span>
-            </Button>
-            <span className="text-xs text-muted-foreground">
-              Secure PDF uploads are available
-            </span>
-          </div>
-        </CardContent>
-      </Card>
-
-      <section aria-label="Document statistics">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {stats.map((stat) => {
-            const Icon = stat.icon;
-            return (
-              <Card
-                key={stat.label}
-                className="transition-shadow duration-150 hover:shadow-md"
-              >
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-muted-foreground">
-                    {stat.label}
-                  </CardTitle>
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-primary">
-                    <Icon className="h-4 w-4" />
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-semibold tracking-tight text-foreground">
-                    {stat.value}
-                  </div>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {stat.helper}
-                  </p>
-                </CardContent>
-              </Card>
-            );
-          })}
+        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+          <Button
+            type="button"
+            onClick={() => router.push("/documents")}
+          >
+            <Upload className="h-4 w-4" />
+            <span>Upload Document</span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => router.push("/chat")}
+          >
+            <MessageSquare className="h-4 w-4" />
+            <span>Open Chat</span>
+          </Button>
         </div>
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-3 lg:col-span-2">
+      {/* Inline workspace summary strip */}
+      <section
+        aria-label="Workspace summary"
+        className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-border pb-4 text-xs text-muted-foreground"
+      >
+        <span>
+          <strong className="font-semibold text-foreground">
+            {isLoading || loadError ? "—" : documents.length}
+          </strong>{" "}
+          {documents.length === 1 ? "document" : "documents"}
+        </span>
+        <span aria-hidden="true">·</span>
+        <span>
+          <strong className="font-semibold text-foreground">
+            {isLoading || loadError ? "—" : readyCount}
+          </strong>{" "}
+          ready for retrieval
+        </span>
+        <span aria-hidden="true">·</span>
+        <span>
+          <strong className="font-semibold text-foreground">
+            {isLoading || loadError ? "—" : conversations.length}
+          </strong>{" "}
+          {conversations.length === 1 ? "conversation" : "conversations"}
+        </span>
+      </section>
+
+      {loadError ? (
+        <div
+          role="alert"
+          className="rounded-md border border-[#111111]/25 bg-card p-4 text-xs text-foreground"
+        >
+          {loadError}
+        </div>
+      ) : null}
+
+      {/* Two-column editorial index: Recent Documents & Recent Conversations */}
+      <div className="grid gap-8 lg:grid-cols-2">
+        {/* Recent Documents */}
+        <section className="space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-foreground">
+            <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
               Recent Documents
             </h3>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => router.push("/documents")}
-              className="h-7 px-2 text-xs"
+            <Link
+              href="/documents"
+              className="inline-flex items-center gap-1 text-xs font-medium text-foreground hover:underline"
             >
-              View all
-            </Button>
+              <span>View archive</span>
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </Link>
           </div>
 
-          {documentsLoading ? (
-            <Card>
-              <CardContent className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Loading your documents…
-              </CardContent>
-            </Card>
-          ) : documentsError ? (
-            <Card>
-              <CardContent className="space-y-3 p-5">
-                <p role="alert" className="text-sm text-rose-700">
-                  {documentsError}
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => router.push("/documents")}
-                >
-                  Open My Documents
-                </Button>
-              </CardContent>
-            </Card>
+          {isLoading ? (
+            <div className="flex items-center gap-2 rounded-md border border-border bg-card p-8 text-xs text-muted-foreground">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <span>Loading documents…</span>
+            </div>
           ) : documents.length === 0 ? (
             <EmptyState
               icon={FileUp}
-              title="No documents uploaded yet"
-              description="Your private PDF library is empty. Upload a PDF to get started."
+              title="No documents yet"
+              description="Upload a PDF to extract text, generate embeddings, and ask grounded questions."
               action={
                 <Button
                   type="button"
                   variant="outline"
+                  size="sm"
                   onClick={() => router.push("/documents")}
                 >
-                  <Upload className="h-4 w-4" />
-                  <span>Upload Your First PDF</span>
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>Upload your first PDF</span>
                 </Button>
               }
             />
           ) : (
-            <Card>
-              <CardContent className="divide-y divide-border p-0">
-                {documents.slice(0, 4).map((document) => (
-                  <div
-                    key={document.id}
-                    className="flex items-center gap-3 px-4 py-3.5"
-                  >
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent text-primary">
-                      {document.status === "processed" ? (
-                        <CheckCircle2 className="h-4 w-4" />
-                      ) : (
-                        <FileText className="h-4 w-4" />
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
+            <div className="divide-y divide-border rounded-md border border-border bg-card">
+              {documents.slice(0, 5).map((doc) => (
+                <Link
+                  key={doc.id}
+                  href="/documents"
+                  className="flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-background/70"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-foreground">
-                        {document.filename}
+                        {doc.filename}
                       </p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        {formatFileSize(document.fileSize)} ·{" "}
-                        {new Date(document.createdAt).toLocaleDateString()}
+                      <p className="text-[11px] text-muted-foreground">
+                        {formatFileSize(doc.fileSize)} ·{" "}
+                        {new Date(doc.createdAt).toLocaleDateString()}
                       </p>
                     </div>
-                    <Badge
-                      variant={
-                        document.status === "processed"
-                          ? "success"
-                          : document.status === "failed"
-                            ? "destructive"
-                            : "warning"
-                      }
-                    >
-                      {document.status === "failed"
-                        ? "Processing failed"
-                        : document.status === "processed"
-                          ? "Processed"
-                          : document.status === "processing"
-                            ? "Processing"
-                            : "Uploaded"}
-                    </Badge>
                   </div>
-                ))}
-              </CardContent>
-            </Card>
+                  <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-foreground">
+                    <span
+                      className={
+                        doc.status === "ready" || doc.status === "processed"
+                          ? "h-1.5 w-1.5 rounded-full bg-[#111111]"
+                          : doc.status === "failed"
+                            ? "h-1.5 w-1.5 rounded-full border border-[#111111]"
+                            : "h-1.5 w-1.5 rounded-full bg-[#737373]"
+                      }
+                    />
+                    {getStatusText(doc.status)}
+                  </span>
+                </Link>
+              ))}
+            </div>
           )}
-        </div>
+        </section>
 
-        <div className="space-y-3">
+        {/* Recent Conversations */}
+        <section className="space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-foreground">
-              Backend Connectivity
+            <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+              Recent Conversations
             </h3>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => void refresh()}
-              className="h-7 px-2 text-xs"
+            <Link
+              href="/chat"
+              className="inline-flex items-center gap-1 text-xs font-medium text-foreground hover:underline"
             >
-              Recheck
-            </Button>
+              <span>New conversation</span>
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </Link>
           </div>
 
-          <Card>
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
-                <CardTitle className="flex items-center gap-2 text-sm">
-                  <Activity className="h-4 w-4 text-primary" />
-                  <span>Express API Health</span>
-                </CardTitle>
-                <Badge
-                  variant={
-                    status === "connected"
-                      ? "success"
-                      : status === "checking"
-                        ? "warning"
-                        : "destructive"
-                  }
+          {isLoading ? (
+            <div className="flex items-center gap-2 rounded-md border border-border bg-card p-8 text-xs text-muted-foreground">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <span>Loading conversations…</span>
+            </div>
+          ) : conversations.length === 0 ? (
+            <EmptyState
+              icon={MessageSquare}
+              title="No conversations yet"
+              description="Start a grounded research conversation once at least one PDF is ready for retrieval."
+              action={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => router.push("/chat")}
                 >
-                  {status === "connected"
-                    ? "Healthy"
-                    : status === "checking"
-                      ? "Checking"
-                      : "Offline"}
-                </Badge>
-              </div>
-              <CardDescription className="break-all text-xs">
-                {getApiBaseUrl()}/health
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-2.5 text-xs">
-              <div className="rounded-lg border border-border bg-background/70 p-3">
-                {status === "connected" && data ? (
-                  <div className="space-y-1">
-                    <p className="font-medium text-foreground">{data.message}</p>
-                    <p className="text-muted-foreground">
-                      Server time:{" "}
-                      {new Date(data.timestamp).toLocaleTimeString()}
-                    </p>
+                  <MessageSquare className="h-3.5 w-3.5" />
+                  <span>Go to Chat</span>
+                </Button>
+              }
+            />
+          ) : (
+            <div className="divide-y divide-border rounded-md border border-border bg-card">
+              {conversations.slice(0, 5).map((conv) => (
+                <Link
+                  key={conv.id}
+                  href={`/chat?conversationId=${encodeURIComponent(conv.id)}`}
+                  className="flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-background/70"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <MessageSquare className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-foreground">
+                        {conv.title}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        Updated {new Date(conv.updatedAt).toLocaleDateString()}
+                      </p>
+                    </div>
                   </div>
-                ) : status === "checking" ? (
-                  <p className="text-muted-foreground">
-                    Connecting to Express backend...
-                  </p>
-                ) : (
-                  <div className="space-y-1">
-                    <p className="font-medium text-rose-600">
-                      Backend unavailable
-                    </p>
-                    <p className="text-muted-foreground">
-                      {error ||
-                        "Start the Express server on port 5000 to verify connectivity."}
-                    </p>
-                  </div>
-                )}
-              </div>
-              {lastCheckedAt ? (
-                <p className="text-[11px] text-muted-foreground">
-                  Last checked: {new Date(lastCheckedAt).toLocaleTimeString()}
-                </p>
-              ) : null}
-            </CardContent>
-          </Card>
-        </div>
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    Continue →
+                  </span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </section>
       </div>
+
+      {/* Compact system connectivity footer */}
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 text-xs text-muted-foreground">
+        <div className="flex items-center gap-2">
+          <span
+            className={
+              status === "connected"
+                ? "h-1.5 w-1.5 rounded-full bg-[#111111]"
+                : "h-1.5 w-1.5 rounded-full border border-[#111111]"
+            }
+          />
+          <span>
+            Backend API:{" "}
+            <strong className="font-medium text-foreground">
+              {status === "connected"
+                ? data?.message || "Running"
+                : status === "checking"
+                  ? "Checking..."
+                  : error || "Offline"}
+            </strong>
+          </span>
+          <span className="hidden font-mono text-[11px] sm:inline">
+            ({getApiBaseUrl()}/health)
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => void refresh()}
+          className="text-xs font-medium text-foreground underline underline-offset-4 hover:text-muted-foreground"
+        >
+          Recheck connection
+        </button>
+      </footer>
     </div>
   );
 }

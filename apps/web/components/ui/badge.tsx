@@ -3,26 +3,26 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const badgeVariants = cva(
-  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors",
+  "inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] font-medium transition-colors",
   {
     variants: {
       variant: {
         default:
-          "border-transparent bg-primary/10 text-primary",
+          "border-[#111111]/15 bg-[#111111] text-white",
         secondary:
-          "border-transparent bg-secondary text-secondary-foreground",
+          "border-border bg-secondary text-foreground",
         outline:
           "border-border bg-card text-muted-foreground",
         success:
-          "border-emerald-200 bg-emerald-50 text-emerald-700",
+          "border-[#111111]/20 bg-[#F7F7F5] text-[#111111]",
         warning:
-          "border-amber-200 bg-amber-50 text-amber-700",
+          "border-border bg-card text-muted-foreground",
         destructive:
-          "border-rose-200 bg-rose-50 text-rose-700",
+          "border-[#111111] bg-card text-[#111111] underline decoration-1 underline-offset-2",
       },
     },
     defaultVariants: {
-      variant: "default",
+      variant: "outline",
     },
   }
 );

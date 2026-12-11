@@ -2,16 +2,16 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   BookOpen,
   FileText,
   History,
   Loader2,
+  MessageSquare,
   MessageSquarePlus,
-  MessageSquareText,
   Send,
-  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -31,11 +31,12 @@ import {
   fetchDocuments,
   sendChatMessage,
 } from "@/lib/api";
+import { GeometricLoader } from "@/components/brand/geometric-loader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/shared/empty-state";
 import { MarkdownMessage } from "@/components/chat/markdown-message";
+import { BRAND } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 
 function getErrorMessage(error: unknown): string {
@@ -67,6 +68,9 @@ function isDocumentReady(document: DocumentMetadata): boolean {
 }
 
 export function ChatWorkspace() {
+  const searchParams = useSearchParams();
+  const initialConversationId = searchParams.get("conversationId");
+
   const [conversations, setConversations] = React.useState<ConversationSummary[]>(
     []
   );
@@ -120,12 +124,21 @@ export function ChatWorkspace() {
       setConversations(convList);
       setReadyDocuments(docResult.documents.filter(isDocumentReady));
       setErrorMessage(null);
+
+      if (
+        initialConversationId &&
+        convList.some((c) => c.id === initialConversationId)
+      ) {
+        setActiveConversationId(initialConversationId);
+        const detail = await fetchConversationDetail(initialConversationId);
+        setMessages(detail.messages);
+      }
     } catch (error) {
       setErrorMessage(getErrorMessage(error));
     } finally {
       setIsInitialLoading(false);
     }
-  }, []);
+  }, [initialConversationId]);
 
   React.useEffect(() => {
     void loadWorkspaceData();
@@ -261,12 +274,9 @@ export function ChatWorkspace() {
 
   if (isInitialLoading) {
     return (
-      <Card>
-        <CardContent className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          <span>Loading chat workspace…</span>
-        </CardContent>
-      </Card>
+      <div className="flex items-center justify-center rounded-md border border-border bg-card py-16">
+        <GeometricLoader label="Loading research workspace..." />
+      </div>
     );
   }
 
@@ -275,7 +285,7 @@ export function ChatWorkspace() {
       <EmptyState
         icon={FileText}
         title="No processed documents ready for chat"
-        description="Upload and process at least one PDF document so ViralLens can generate embeddings and answer questions grounded in your files."
+        description={`Upload and process at least one PDF document so ${BRAND.name} can generate embeddings and answer questions grounded in your files.`}
         action={
           <Link href="/documents">
             <Button>
@@ -317,30 +327,25 @@ export function ChatWorkspace() {
             return (
               <div
                 key={conv.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => void handleSelectConversation(conv.id)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    void handleSelectConversation(conv.id);
-                  }
-                }}
                 className={cn(
-                  "group flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors",
+                  "group flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors",
                   isActive
                     ? "bg-accent text-accent-foreground"
                     : "text-muted-foreground hover:bg-secondary/70 hover:text-foreground"
                 )}
               >
-                <div className="min-w-0 flex-1">
+                <button
+                  type="button"
+                  onClick={() => void handleSelectConversation(conv.id)}
+                  className="min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                >
                   <p className="truncate font-medium text-foreground">
                     {conv.title}
                   </p>
                   <p className="mt-0.5 text-[11px] text-muted-foreground">
                     {formatDateLabel(conv.updatedAt)}
                   </p>
-                </div>
+                </button>
                 <Button
                   type="button"
                   variant="ghost"
@@ -365,9 +370,9 @@ export function ChatWorkspace() {
   );
 
   return (
-    <div className="relative flex h-[calc(100vh-9rem)] min-h-[540px] overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+    <div className="relative flex h-[calc(100vh-10.5rem)] min-h-[520px] overflow-hidden rounded-md border border-border bg-card md:h-[calc(100vh-8rem)]">
       {/* Desktop conversation sidebar */}
-      <aside className="hidden w-72 shrink-0 border-r border-border md:block">
+      <aside className="hidden w-64 shrink-0 border-r border-border bg-background/40 md:block">
         {conversationListPanel}
       </aside>
 
@@ -375,11 +380,11 @@ export function ChatWorkspace() {
       {mobileHistoryOpen ? (
         <div className="fixed inset-0 z-50 flex md:hidden">
           <div
-            className="fixed inset-0 bg-slate-900/35"
+            className="fixed inset-0 bg-[#111111]/35"
             onClick={() => setMobileHistoryOpen(false)}
             aria-hidden="true"
           />
-          <div className="relative z-10 flex h-full w-72 flex-col bg-card shadow-lg">
+          <div className="relative z-10 flex h-full w-72 flex-col bg-card">
             <div className="flex items-center justify-between border-b border-border px-3 py-2">
               <span className="text-xs font-semibold">History</span>
               <Button
@@ -402,7 +407,7 @@ export function ChatWorkspace() {
       {/* Main chat area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Chat toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-background/50 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-4 py-2.5">
           <div className="flex items-center gap-2">
             <Button
               type="button"
@@ -426,7 +431,7 @@ export function ChatWorkspace() {
               value={selectedDocumentId}
               onChange={(e) => setSelectedDocumentId(e.target.value)}
               disabled={isSending}
-              className="h-8 max-w-[220px] rounded-md border border-input bg-card px-2.5 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-w-xs"
+              className="h-8 max-w-[220px] rounded-md border border-input bg-background px-2.5 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring sm:max-w-xs"
             >
               <option value="">
                 All ready documents ({readyDocuments.length})
@@ -439,136 +444,135 @@ export function ChatWorkspace() {
             </select>
           </div>
 
-          <Badge variant="outline" className="text-[11px]">
-            Grounded RAG
-          </Badge>
+          <span className="text-[11px] font-medium text-muted-foreground">
+            Grounded Retrieval
+          </span>
         </div>
 
         {/* Messages */}
-        <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
-          {errorMessage ? (
-            <div
-              role="alert"
-              className="flex items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700"
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{errorMessage}</span>
-            </div>
-          ) : null}
-
-          {isLoadingMessages ? (
-            <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              <span>Loading conversation…</span>
-            </div>
-          ) : messages.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center py-10 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent text-primary">
-                <MessageSquareText className="h-6 w-6" />
+        <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
+          <div className="mx-auto max-w-3xl space-y-6">
+            {errorMessage ? (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-md border border-[#111111]/25 bg-background p-3 text-xs text-foreground"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{errorMessage}</span>
               </div>
-              <h3 className="mt-4 text-base font-semibold text-foreground">
-                Ask a question about your documents
-              </h3>
-              <p className="mt-1.5 max-w-md text-sm text-muted-foreground">
-                ViralLens searches your processed PDFs with pgvector and
-                generates answers grounded in retrieved excerpts with verifiable
-                page citations.
-              </p>
-            </div>
-          ) : (
-            messages.map((msg) => {
-              const isUser = msg.role === "user";
-              return (
-                <div
-                  key={msg.id}
-                  className={cn(
-                    "flex flex-col gap-2",
-                    isUser ? "items-end" : "items-start"
-                  )}
-                >
+            ) : null}
+
+            {isLoadingMessages ? (
+              <div className="flex items-center justify-center py-12">
+                <GeometricLoader label="Loading conversation..." />
+              </div>
+            ) : messages.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-14 text-center">
+                <div className="flex h-10 w-10 items-center justify-center rounded-md border border-border bg-background text-foreground">
+                  <MessageSquare className="h-5 w-5" />
+                </div>
+                <h3 className="mt-4 font-serif text-xl text-foreground">
+                  Ask a question about your documents
+                </h3>
+                <p className="mt-1.5 max-w-md text-xs leading-relaxed text-muted-foreground">
+                  {BRAND.name} searches your uploaded PDFs and writes grounded
+                  answers with verifiable inline page citations.
+                </p>
+              </div>
+            ) : (
+              messages.map((msg) => {
+                const isUser = msg.role === "user";
+                return (
                   <div
+                    key={msg.id}
                     className={cn(
-                      "max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed sm:max-w-[78%]",
-                      isUser
-                        ? "bg-primary text-primary-foreground"
-                        : "border border-border bg-background text-foreground"
+                      "flex flex-col gap-2.5",
+                      isUser ? "items-end" : "items-start"
                     )}
                   >
-                    {isUser ? (
-                      <p className="whitespace-pre-wrap break-words">
-                        {msg.content}
-                      </p>
-                    ) : (
-                      <MarkdownMessage
-                        content={msg.content}
-                        sources={msg.sources}
-                        onCitationClick={handleOpenCitation}
-                      />
-                    )}
-                  </div>
-
-                  {!isUser && msg.sources.length > 0 ? (
-                    <div className="w-full max-w-[88%] space-y-2 sm:max-w-[78%]">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                        Sources ({msg.sources.length})
-                      </p>
-                      <div className="grid gap-2 sm:grid-cols-2">
-                        {msg.sources.map((source, idx) => (
-                          <button
-                            key={source.chunkId}
-                            type="button"
-                            onClick={() => void handleOpenCitation(source, idx + 1)}
-                            className="flex flex-col items-start rounded-lg border border-border bg-card p-2.5 text-left transition-colors hover:border-primary/40 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          >
-                            <div className="flex w-full items-center justify-between gap-2">
-                              <span className="inline-flex items-center gap-1 truncate text-xs font-semibold text-foreground">
-                                <BookOpen className="h-3.5 w-3.5 shrink-0 text-primary" />
-                                <span className="truncate">
-                                  [{idx + 1}] {source.filename}
-                                </span>
-                              </span>
-                              <Badge
-                                variant="secondary"
-                                className="shrink-0 text-[10px]"
-                              >
-                                {formatPageRange(
-                                  source.pageStart,
-                                  source.pageEnd
-                                )}
-                              </Badge>
-                            </div>
-                            <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-muted-foreground">
-                              {source.excerpt}
-                            </p>
-                            <span className="mt-1.5 text-[10px] font-medium text-primary">
-                              {Math.round(source.similarity * 100)}% match ·
-                              Click to inspect
-                            </span>
-                          </button>
-                        ))}
-                      </div>
+                    <div
+                      className={cn(
+                        "max-w-[92%] rounded-md px-4 py-3 text-sm leading-relaxed sm:max-w-[84%]",
+                        isUser
+                          ? "bg-[#111111] text-white"
+                          : "border border-border bg-background/60 text-foreground"
+                      )}
+                    >
+                      {isUser ? (
+                        <p className="whitespace-pre-wrap break-words">
+                          {msg.content}
+                        </p>
+                      ) : (
+                        <MarkdownMessage
+                          content={msg.content}
+                          sources={msg.sources}
+                          onCitationClick={handleOpenCitation}
+                        />
+                      )}
                     </div>
-                  ) : null}
+
+                    {!isUser && msg.sources.length > 0 ? (
+                      <div className="w-full max-w-[92%] space-y-2 sm:max-w-[84%]">
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                          Sources ({msg.sources.length})
+                        </p>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {msg.sources.map((source, idx) => (
+                            <button
+                              key={source.chunkId}
+                              type="button"
+                              onClick={() => void handleOpenCitation(source, idx + 1)}
+                              className="flex flex-col items-start rounded-md border border-border bg-card p-2.5 text-left transition-colors hover:border-[#111111]/40 hover:bg-background focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                            >
+                              <div className="flex w-full items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 truncate text-xs font-semibold text-foreground">
+                                  <BookOpen className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                                  <span className="truncate">
+                                    [{idx + 1}] {source.filename}
+                                  </span>
+                                </span>
+                                <Badge
+                                  variant="secondary"
+                                  className="shrink-0 text-[10px]"
+                                >
+                                  {formatPageRange(
+                                    source.pageStart,
+                                    source.pageEnd
+                                  )}
+                                </Badge>
+                              </div>
+                              <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-muted-foreground">
+                                {source.excerpt}
+                              </p>
+                              <span className="mt-1.5 text-[10px] font-medium text-foreground">
+                                {Math.round(source.similarity * 100)}% match ·
+                                Inspect
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })
+            )}
+
+            {isSending ? (
+              <div className="flex items-start">
+                <div className="rounded-md border border-border bg-background/60 px-4 py-3">
+                  <GeometricLoader label="Preparing your answer..." />
                 </div>
-              );
-            })
-          )}
-
-          {isSending ? (
-            <div className="flex items-start">
-              <div className="flex items-center gap-2 rounded-2xl border border-border bg-background px-4 py-3 text-xs text-muted-foreground">
-                <Sparkles className="h-3.5 w-3.5 animate-pulse text-primary" />
-                <span>Searching documents and generating grounded answer…</span>
               </div>
-            </div>
-          ) : null}
+            ) : null}
 
-          <div ref={messagesEndRef} />
+            <div ref={messagesEndRef} />
+          </div>
         </div>
 
         {/* Input composer */}
-        <div className="border-t border-border bg-card p-3 sm:p-4">
-          <div className="flex items-end gap-2">
+        <div className="border-t border-border bg-card px-4 py-3 sm:px-8">
+          <div className="mx-auto flex max-w-3xl items-end gap-2">
             <textarea
               rows={2}
               value={inputValue}
@@ -576,7 +580,7 @@ export function ChatWorkspace() {
               onKeyDown={handleKeyDown}
               placeholder="Ask a question about your uploaded PDFs… (Enter to send, Shift+Enter for new line)"
               disabled={isSending}
-              className="min-h-[44px] max-h-36 flex-1 resize-none rounded-lg border border-input bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              className="min-h-[44px] max-h-36 flex-1 resize-none rounded-md border border-input bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:border-[#111111] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#111111] disabled:opacity-50"
             />
             <Button
               type="button"
@@ -602,9 +606,9 @@ export function ChatWorkspace() {
           role="dialog"
           aria-modal="true"
           aria-label={`Source preview for ${activeCitation.filename}`}
-          className="fixed inset-0 z-50 flex items-center justify-end bg-slate-900/40 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-center justify-end bg-[#111111]/35"
         >
-          <div className="flex h-full w-full max-w-lg flex-col border-l border-border bg-card shadow-xl">
+          <div className="flex h-full w-full max-w-lg flex-col border-l border-border bg-card">
             <div className="flex items-center justify-between border-b border-border px-5 py-4">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
@@ -641,8 +645,8 @@ export function ChatWorkspace() {
             </div>
 
             <div className="flex-1 space-y-3 overflow-y-auto p-5">
-              <div className="rounded-lg border border-primary/20 bg-accent/40 p-3">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">
+              <div className="rounded-md border border-[#111111]/25 bg-background p-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-foreground">
                   Cited Supporting Excerpt
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-foreground">
@@ -657,7 +661,7 @@ export function ChatWorkspace() {
               ) : previewError ? (
                 <div
                   role="alert"
-                  className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700"
+                  className="rounded-md border border-[#111111]/25 bg-background p-3 text-xs text-foreground"
                 >
                   {previewError}
                 </div>
@@ -669,10 +673,10 @@ export function ChatWorkspace() {
                       key={chunk.id}
                       ref={isCited ? citedChunkRef : undefined}
                       className={cn(
-                        "rounded-lg border p-3.5 transition-colors",
+                        "rounded-md border p-3.5 transition-colors",
                         isCited
-                          ? "border-primary bg-accent/50"
-                          : "border-border bg-background"
+                          ? "border-[#111111] bg-background"
+                          : "border-border bg-card"
                       )}
                     >
                       <div className="mb-2 flex items-center justify-between gap-2">

@@ -10,6 +10,7 @@ import {
   FileText,
   Loader2,
   RefreshCw,
+  Search,
   Trash2,
   UploadCloud,
 } from "lucide-react";
@@ -27,16 +28,12 @@ import {
   processDocument,
   uploadPdf,
 } from "@/lib/api";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/shared/empty-state";
+import { cn } from "@/lib/utils";
+
+type StatusFilter = "all" | "ready" | "in_progress" | "failed";
 
 function getErrorMessage(error: unknown): string {
   if (error instanceof ApiClientError) {
@@ -60,18 +57,6 @@ function formatUploadDate(value: string): string {
   return new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
   }).format(date);
-}
-
-function statusVariant(
-  status: DocumentStatus
-): "success" | "warning" | "destructive" {
-  if (status === "ready" || status === "processed") {
-    return "success";
-  }
-  if (status === "failed") {
-    return "destructive";
-  }
-  return "warning";
 }
 
 function isInFlightProcessingStatus(status: DocumentStatus): boolean {
@@ -143,6 +128,10 @@ export function DocumentsManager() {
   const [successMessage, setSuccessMessage] = React.useState<string | null>(
     null
   );
+
+  // Archive search & filter
+  const [searchQuery, setSearchQuery] = React.useState("");
+  const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("all");
 
   const loadDocuments = React.useCallback(async () => {
     setIsLoading(true);
@@ -313,17 +302,17 @@ export function DocumentsManager() {
     setDeletingDocumentId(document.id);
     setErrorMessage(null);
     setSuccessMessage(null);
+
     try {
       await deleteDocument(document.id);
-      setDocuments((current) =>
-        current.filter((item) => item.id !== document.id)
-      );
       if (previewDocumentId === document.id) {
         setPreviewDocumentId(null);
         setPreviewChunks([]);
       }
+      setDocuments((current) =>
+        current.filter((item) => item.id !== document.id)
+      );
       setSuccessMessage(`“${document.filename}” was deleted.`);
-      await loadDocuments();
     } catch (error) {
       setErrorMessage(getErrorMessage(error));
     } finally {
@@ -331,391 +320,481 @@ export function DocumentsManager() {
     }
   };
 
-  const handleDrop = (event: React.DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    setIsDragging(false);
-    selectFile(event.dataTransfer.files[0]);
-  };
-
-  const handleDropzoneKeyDown = (
-    event: React.KeyboardEvent<HTMLDivElement>
-  ) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      fileInputRef.current?.click();
-    }
-  };
+  const filteredDocuments = React.useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return documents.filter((doc) => {
+      if (q && !doc.filename.toLowerCase().includes(q)) {
+        return false;
+      }
+      if (statusFilter === "ready") {
+        return doc.status === "ready" || doc.status === "processed";
+      }
+      if (statusFilter === "failed") {
+        return doc.status === "failed" || isStaleProcessing(doc);
+      }
+      if (statusFilter === "in_progress") {
+        return (
+          isInFlightProcessingStatus(doc.status) ||
+          doc.status === "uploaded" ||
+          doc.status === "uploading"
+        );
+      }
+      return true;
+    });
+  }, [documents, searchQuery, statusFilter]);
 
   return (
-    <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <UploadCloud className="h-5 w-5 text-primary" />
-            Upload a PDF
-          </CardTitle>
-          <CardDescription>
-            Add a private PDF. Text extraction starts after upload; scanned
-            pages are reported because OCR is not available in this phase.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
+    <div className="space-y-8">
+      {/* Editorial Header */}
+      <div className="flex flex-col justify-between gap-4 border-b border-border pb-6 sm:flex-row sm:items-end">
+        <div>
+          <h2 className="font-serif text-3xl tracking-tight text-foreground">
+            Document Archive
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Private PDF repository. Maximum file size{" "}
+            {formatFileSize(maxFileSizeBytes)}.
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => void loadDocuments()}
+          disabled={isLoading || isUploading}
+        >
+          {isLoading ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <RefreshCw className="h-3.5 w-3.5" />
+          )}
+          <span>Refresh</span>
+        </Button>
+      </div>
+
+      {/* Upload Zone */}
+      <section aria-label="Upload PDF" className="rounded-md border border-border bg-card p-5">
+        <div
+          onDragOver={(event) => {
+            event.preventDefault();
+            if (!isUploading) setIsDragging(true);
+          }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setIsDragging(false);
+            if (!isUploading) {
+              selectFile(event.dataTransfer.files[0]);
+            }
+          }}
+          className={cn(
+            "flex flex-col items-center justify-between gap-4 rounded-md border border-dashed p-5 transition-colors sm:flex-row",
+            isDragging
+              ? "border-[#111111] bg-background"
+              : "border-border bg-background/50"
+          )}
+        >
           <input
             ref={fileInputRef}
-            className="sr-only"
+            id="pdf-upload-input"
             type="file"
             accept=".pdf,application/pdf"
-            aria-label="Choose a PDF file"
             disabled={isUploading}
-            onChange={(event) => {
-              selectFile(event.target.files?.[0]);
-              event.currentTarget.value = "";
-            }}
+            onChange={(event) => selectFile(event.target.files?.[0])}
+            className="sr-only"
           />
 
-          <div
-            role="button"
-            tabIndex={0}
-            aria-label="Choose a PDF or drop it here"
-            onClick={() => fileInputRef.current?.click()}
-            onKeyDown={handleDropzoneKeyDown}
-            onDragEnter={(event) => {
-              event.preventDefault();
-              setIsDragging(true);
-            }}
-            onDragOver={(event) => event.preventDefault()}
-            onDragLeave={(event) => {
-              const nextTarget = event.relatedTarget;
-              if (
-                !(nextTarget instanceof Node) ||
-                !event.currentTarget.contains(nextTarget)
-              ) {
-                setIsDragging(false);
-              }
-            }}
-            onDrop={handleDrop}
-            className={`cursor-pointer rounded-xl border border-dashed px-5 py-8 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-              isDragging
-                ? "border-primary bg-accent"
-                : "border-border bg-background hover:border-primary/50 hover:bg-secondary/40"
-            } ${isUploading ? "pointer-events-none opacity-60" : ""}`}
-          >
-            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-accent text-primary">
+          <div className="flex items-center gap-3.5 text-left">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground">
               <UploadCloud className="h-5 w-5" />
             </div>
-            <p className="mt-3 text-sm font-medium text-foreground">
-              Drop a PDF here or{" "}
-              <span className="text-primary">browse files</span>
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              PDF only · Maximum {formatFileSize(maxFileSizeBytes)}
-            </p>
+            <div>
+              <p className="text-sm font-medium text-foreground">
+                {selectedFile
+                  ? `${selectedFile.name} (${formatFileSize(selectedFile.size)})`
+                  : "Add a PDF to your private archive"}
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Drop a .pdf file here or choose from your computer.
+              </p>
+            </div>
           </div>
 
-          {selectedFile ? (
-            <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex min-w-0 items-center gap-3">
-                <FileText className="h-4 w-4 shrink-0 text-primary" />
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">
-                    {selectedFile.name}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {formatFileSize(selectedFile.size)}
-                  </p>
-                </div>
-              </div>
-              <Button
-                type="button"
-                onClick={() => void handleUpload()}
-                disabled={isUploading}
-                className="sm:shrink-0"
-              >
-                {isUploading ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Uploading {uploadProgress}%
-                  </>
-                ) : (
-                  <>
-                    <UploadCloud className="h-4 w-4" />
-                    Upload PDF
-                  </>
-                )}
-              </Button>
-            </div>
-          ) : null}
-
-          {isUploading ? (
-            <div
-              className="h-2 overflow-hidden rounded-full bg-secondary"
-              role="progressbar"
-              aria-label="PDF upload progress"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={uploadProgress}
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isUploading}
+              onClick={() => fileInputRef.current?.click()}
             >
+              Choose PDF
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={!selectedFile || isUploading}
+              onClick={() => void handleUpload()}
+            >
+              {isUploading ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Uploading {uploadProgress}%</span>
+                </>
+              ) : (
+                <span>Upload PDF</span>
+              )}
+            </Button>
+          </div>
+        </div>
+
+        {isUploading ? (
+          <div className="mt-3 space-y-1.5">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>Uploading and preparing extraction…</span>
+              <span className="font-mono">{uploadProgress}%</span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
               <div
-                className="h-full rounded-full bg-primary transition-[width]"
+                className="h-full bg-[#111111] transition-[width] duration-150"
                 style={{ width: `${uploadProgress}%` }}
               />
             </div>
-          ) : null}
-
-          {errorMessage ? (
-            <div
-              role="alert"
-              className="flex items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{errorMessage}</span>
-            </div>
-          ) : null}
-
-          {successMessage ? (
-            <div
-              role="status"
-              className="flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"
-            >
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{successMessage}</span>
-            </div>
-          ) : null}
-        </CardContent>
-      </Card>
-
-      <section aria-labelledby="documents-list-heading" className="space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <h2
-              id="documents-list-heading"
-              className="text-base font-semibold text-foreground"
-            >
-              Your documents
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {documents.length}{" "}
-              {documents.length === 1 ? "document" : "documents"}
-            </p>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void loadDocuments()}
-            disabled={isLoading || isUploading}
+        ) : null}
+
+        {errorMessage ? (
+          <div
+            role="alert"
+            className="mt-3 flex items-start gap-2 rounded-md border border-[#111111]/25 bg-background p-3 text-xs text-foreground"
           >
-            {isLoading ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : null}
-            Refresh
-          </Button>
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{errorMessage}</span>
+          </div>
+        ) : null}
+
+        {successMessage ? (
+          <div
+            role="status"
+            className="mt-3 flex items-start gap-2 rounded-md border border-border bg-background p-3 text-xs text-foreground"
+          >
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{successMessage}</span>
+          </div>
+        ) : null}
+      </section>
+
+      {/* Archive Filter Bar & Table/List */}
+      <section aria-labelledby="documents-list-heading" className="space-y-4">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div>
+            <h3
+              id="documents-list-heading"
+              className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground"
+            >
+              Indexed Files ({filteredDocuments.length} of {documents.length})
+            </h3>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-56">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+              <Input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Filter by filename…"
+                aria-label="Filter documents by filename"
+                className="h-8 pl-8 text-xs"
+              />
+            </div>
+
+            <div
+              role="group"
+              aria-label="Filter by processing status"
+              className="inline-flex rounded-md border border-border bg-card p-0.5 text-xs"
+            >
+              {(
+                [
+                  { id: "all", label: "All" },
+                  { id: "ready", label: "Ready" },
+                  { id: "in_progress", label: "Active" },
+                  { id: "failed", label: "Failed" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={cn(
+                    "rounded px-2.5 py-1 text-xs font-medium transition-colors",
+                    statusFilter === tab.id
+                      ? "bg-[#111111] text-white"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
         {isLoading ? (
-          <Card>
-            <CardContent className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Loading your documents…
-            </CardContent>
-          </Card>
+          <div className="flex items-center justify-center gap-2 rounded-md border border-border bg-card py-12 text-xs text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>Loading your documents…</span>
+          </div>
         ) : documents.length === 0 ? (
           <EmptyState
             icon={FileText}
             title="No documents yet"
-            description="Upload a PDF to keep it securely in your private workspace."
+            description="Upload a PDF to keep it securely in your private archive."
+          />
+        ) : filteredDocuments.length === 0 ? (
+          <EmptyState
+            icon={Search}
+            title="No matching documents"
+            description="Try clearing your search query or switching the status filter."
           />
         ) : (
-          <div className="grid gap-3">
-            {documents.map((document) => (
-              <Card key={document.id}>
-                <CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-                  <div className="flex min-w-0 items-start gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent text-primary">
-                      <FileText className="h-5 w-5" />
-                    </div>
-                    <div className="min-w-0 space-y-1">
-                      <p className="break-words text-sm font-semibold text-foreground">
-                        {document.filename}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {formatFileSize(document.fileSize)} · Uploaded{" "}
-                        {formatUploadDate(document.createdAt)}
-                      </p>
-                      <Badge variant={statusVariant(document.status)}>
-                        {getStatusLabel(document)}
-                      </Badge>
-                      {document.status === "ready" ||
-                      document.status === "processed" ? (
-                        <p className="text-xs text-muted-foreground">
-                          {document.pagesCount ?? 0}{" "}
-                          {document.pagesCount === 1 ? "page" : "pages"} ·{" "}
-                          {document.chunksCount}{" "}
-                          {document.chunksCount === 1
-                            ? "text chunk"
-                            : "text chunks"}{" "}
-                          · {document.embeddingsCount}{" "}
-                          {document.embeddingsCount === 1
-                            ? "embedding"
-                            : "embeddings"}
-                        </p>
-                      ) : null}
-                      {document.processingError ? (
-                        <p className="text-xs text-destructive" role="alert">
-                          {document.processingError}
-                        </p>
-                      ) : null}
-                      {document.pagesWithoutText.length > 0 ? (
-                        <p className="text-xs text-amber-700">
-                          No selectable text was found on page
-                          {document.pagesWithoutText.length === 1 ? "" : "s"}{" "}
-                          {document.pagesWithoutText.join(", ")}. These may
-                          require OCR.
-                        </p>
-                      ) : null}
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-2 sm:shrink-0">
-                    {document.status === "uploaded" ||
-                    document.status === "failed" ||
-                    isStaleProcessing(document) ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => void handleProcess(document)}
-                        disabled={processingDocumentId !== null || isUploading}
-                      >
-                        {processingDocumentId === document.id ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <RefreshCw className="h-3.5 w-3.5" />
-                        )}
-                        {document.status === "failed" ||
-                        isStaleProcessing(document)
-                          ? "Retry processing"
-                          : "Process"}
-                      </Button>
-                    ) : null}
-                    {document.status === "ready" ||
-                    document.status === "processed" ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => void handleTogglePreview(document.id)}
-                      >
-                        <Eye className="h-3.5 w-3.5" />
-                        {previewDocumentId === document.id
-                          ? "Hide text"
-                          : "View extracted text"}
-                      </Button>
-                    ) : null}
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void handleDelete(document)}
-                      disabled={
-                        deletingDocumentId !== null ||
-                        isUploading ||
-                        processingDocumentId === document.id
-                      }
-                      aria-label={`Delete ${document.filename}`}
-                      className="text-destructive hover:bg-destructive/5 hover:text-destructive"
-                    >
-                      {deletingDocumentId === document.id ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Trash2 className="h-3.5 w-3.5" />
-                      )}
-                      Delete
-                    </Button>
-                  </div>
-                </CardContent>
-                {previewDocumentId === document.id ? (
-                  <CardContent className="space-y-3 border-t border-border pt-4">
-                    <h3 className="text-sm font-semibold">
-                      Extracted text and page references
-                    </h3>
-                    {previewError ? (
-                      <p role="alert" className="text-sm text-destructive">
-                        {previewError}
-                      </p>
-                    ) : null}
-                    {isLoadingChunks ? (
-                      <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        Loading extracted text…
-                      </p>
-                    ) : previewChunks.length > 0 ? (
-                      <div className="space-y-3">
-                        {previewChunks.map((chunk) => (
-                          <article
-                            key={chunk.id}
-                            className="rounded-lg border border-border bg-background p-3"
-                          >
-                            <p className="mb-2 text-xs font-medium text-muted-foreground">
-                              Chunk {chunk.chunkIndex + 1} ·{" "}
-                              {chunk.pageStart === chunk.pageEnd
-                                ? `Page ${chunk.pageStart}`
-                                : `Pages ${chunk.pageStart}–${chunk.pageEnd}`}
+          <div className="overflow-hidden rounded-md border border-border bg-card">
+            {/* Table header (desktop) */}
+            <div className="hidden grid-cols-12 gap-4 border-b border-border bg-background/60 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground md:grid">
+              <div className="col-span-5">Document</div>
+              <div className="col-span-2">Type / Size</div>
+              <div className="col-span-2">Uploaded</div>
+              <div className="col-span-3 text-right">Status &amp; Actions</div>
+            </div>
+
+            <div className="divide-y divide-border">
+              {filteredDocuments.map((document) => (
+                <div key={document.id} className="transition-colors hover:bg-background/40">
+                  <div className="grid grid-cols-1 gap-3 px-4 py-3.5 md:grid-cols-12 md:items-center md:gap-4">
+                    {/* Name & metadata */}
+                    <div className="min-w-0 md:col-span-5">
+                      <div className="flex items-start gap-2.5">
+                        <FileText className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                        <div className="min-w-0">
+                          <p className="break-words text-sm font-medium text-foreground">
+                            {document.filename}
+                          </p>
+                          {document.status === "ready" ||
+                          document.status === "processed" ? (
+                            <p className="mt-0.5 text-[11px] text-muted-foreground">
+                              {document.pagesCount ?? 0}{" "}
+                              {document.pagesCount === 1 ? "page" : "pages"} ·{" "}
+                              {document.chunksCount}{" "}
+                              {document.chunksCount === 1 ? "chunk" : "chunks"} ·{" "}
+                              {document.embeddingsCount}{" "}
+                              {document.embeddingsCount === 1
+                                ? "embedding"
+                                : "embeddings"}
                             </p>
-                            <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-6 text-foreground">
-                              {chunk.content}
-                            </pre>
-                          </article>
-                        ))}
-                        <div className="flex items-center justify-between">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                              void loadChunkPage(
-                                document.id,
-                                Math.max(0, previewChunkOffset - 10)
-                              )
-                            }
-                            disabled={previewChunkOffset === 0 || isLoadingChunks}
-                          >
-                            <ChevronLeft className="h-4 w-4" />
-                            Previous
-                          </Button>
-                          <span className="text-xs text-muted-foreground">
-                            {previewChunkOffset + 1}–
-                            {Math.min(previewChunkOffset + previewChunks.length, previewChunkTotal)}{" "}
-                            of {previewChunkTotal}
-                          </span>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                              void loadChunkPage(
-                                document.id,
-                                previewChunkOffset + 10
-                              )
-                            }
-                            disabled={
-                              previewChunkOffset + previewChunks.length >=
-                                previewChunkTotal || isLoadingChunks
-                            }
-                          >
-                            Next
-                            <ChevronRight className="h-4 w-4" />
-                          </Button>
+                          ) : null}
+                          {document.processingError ? (
+                            <p
+                              className="mt-1 text-xs text-foreground underline decoration-1 underline-offset-2"
+                              role="alert"
+                            >
+                              {document.processingError}
+                            </p>
+                          ) : null}
+                          {document.pagesWithoutText.length > 0 ? (
+                            <p className="mt-1 text-[11px] text-muted-foreground">
+                              No selectable text on page
+                              {document.pagesWithoutText.length === 1 ? "" : "s"}{" "}
+                              {document.pagesWithoutText.join(", ")}.
+                            </p>
+                          ) : null}
                         </div>
                       </div>
-                    ) : previewError ? null : (
-                      <p className="text-sm text-muted-foreground">
-                        No extracted text is available.
-                      </p>
-                    )}
-                  </CardContent>
-                ) : null}
-              </Card>
-            ))}
+                    </div>
+
+                    {/* Type & Size */}
+                    <div className="text-xs text-muted-foreground md:col-span-2">
+                      PDF · {formatFileSize(document.fileSize)}
+                    </div>
+
+                    {/* Date */}
+                    <div className="text-xs text-muted-foreground md:col-span-2">
+                      {formatUploadDate(document.createdAt)}
+                    </div>
+
+                    {/* Status & Actions */}
+                    <div className="flex flex-wrap items-center gap-2 md:col-span-3 md:justify-end">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground">
+                        <span
+                          className={cn(
+                            "h-1.5 w-1.5 rounded-full",
+                            document.status === "ready" ||
+                              document.status === "processed"
+                              ? "bg-[#111111]"
+                              : document.status === "failed" ||
+                                  isStaleProcessing(document)
+                                ? "border border-[#111111]"
+                                : "bg-[#737373] animate-pulse"
+                          )}
+                        />
+                        {getStatusLabel(document)}
+                      </span>
+
+                      {document.status === "uploaded" ||
+                      document.status === "failed" ||
+                      isStaleProcessing(document) ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleProcess(document)}
+                          disabled={processingDocumentId !== null || isUploading}
+                        >
+                          {processingDocumentId === document.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <RefreshCw className="h-3.5 w-3.5" />
+                          )}
+                          {document.status === "failed" ||
+                          isStaleProcessing(document)
+                            ? "Retry"
+                            : "Process"}
+                        </Button>
+                      ) : null}
+
+                      {document.status === "ready" ||
+                      document.status === "processed" ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleTogglePreview(document.id)}
+                          aria-label={
+                            previewDocumentId === document.id
+                              ? `Hide text for ${document.filename}`
+                              : `View text for ${document.filename}`
+                          }
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          <span className="sr-only sm:not-sr-only">
+                            {previewDocumentId === document.id
+                              ? "Hide text"
+                              : "View text"}
+                          </span>
+                        </Button>
+                      ) : null}
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void handleDelete(document)}
+                        disabled={
+                          deletingDocumentId !== null ||
+                          isUploading ||
+                          processingDocumentId === document.id
+                        }
+                        aria-label={`Delete ${document.filename}`}
+                      >
+                        {deletingDocumentId === document.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
+                        <span className="sr-only sm:not-sr-only">Delete</span>
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Expandable extracted text preview */}
+                  {previewDocumentId === document.id ? (
+                    <div className="space-y-3 border-t border-border bg-background/50 p-4">
+                      <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        Extracted text and page references
+                      </h4>
+                      {previewError ? (
+                        <p role="alert" className="text-xs text-foreground">
+                          {previewError}
+                        </p>
+                      ) : null}
+                      {isLoadingChunks ? (
+                        <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          Loading extracted text…
+                        </p>
+                      ) : previewChunks.length > 0 ? (
+                        <div className="space-y-2.5">
+                          {previewChunks.map((chunk) => (
+                            <article
+                              key={chunk.id}
+                              className="rounded-md border border-border bg-card p-3"
+                            >
+                              <p className="mb-1.5 text-[11px] font-medium text-muted-foreground">
+                                Chunk {chunk.chunkIndex + 1} ·{" "}
+                                {chunk.pageStart === chunk.pageEnd
+                                  ? `Page ${chunk.pageStart}`
+                                  : `Pages ${chunk.pageStart}–${chunk.pageEnd}`}
+                              </p>
+                              <pre className="whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-foreground">
+                                {chunk.content}
+                              </pre>
+                            </article>
+                          ))}
+                          <div className="flex items-center justify-between pt-1">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                void loadChunkPage(
+                                  document.id,
+                                  Math.max(0, previewChunkOffset - 10)
+                                )
+                              }
+                              disabled={
+                                previewChunkOffset === 0 || isLoadingChunks
+                              }
+                            >
+                              <ChevronLeft className="h-3.5 w-3.5" />
+                              Previous
+                            </Button>
+                            <span className="text-xs text-muted-foreground">
+                              {previewChunkOffset + 1}–
+                              {Math.min(
+                                previewChunkOffset + previewChunks.length,
+                                previewChunkTotal
+                              )}{" "}
+                              of {previewChunkTotal}
+                            </span>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                void loadChunkPage(
+                                  document.id,
+                                  previewChunkOffset + 10
+                                )
+                              }
+                              disabled={
+                                previewChunkOffset + previewChunks.length >=
+                                  previewChunkTotal || isLoadingChunks
+                              }
+                            >
+                              Next
+                              <ChevronRight className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        </div>
+                      ) : previewError ? null : (
+                        <p className="text-xs text-muted-foreground">
+                          No extracted text is available.
+                        </p>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </section>

@@ -10,6 +10,7 @@ import {
   uploadDocumentController,
 } from "../controllers/documents.controller";
 import { env } from "../config/env";
+import { createRateLimiter } from "../middleware/rateLimiter";
 import { requireAuth } from "../middleware/requireAuth";
 import { AppError } from "../utils/AppError";
 
@@ -74,6 +75,11 @@ function handlePdfUpload(
 }
 
 router.use(requireAuth);
+if (env.nodeEnv !== "test") {
+  router.use(
+    createRateLimiter({ windowMs: 60_000, maxRequests: 40, keyPrefix: "docs" })
+  );
+}
 router.post("/", handlePdfUpload, uploadDocumentController);
 router.get("/", listDocumentsController);
 router.post("/:id/process", processDocumentController);
