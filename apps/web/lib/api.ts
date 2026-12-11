@@ -1,6 +1,7 @@
 import type {
   ApiErrorResponse,
   AuthMeResponse,
+  DocumentChunksResponse,
   DocumentListResponse,
   DocumentMetadata,
   DocumentResponse,
@@ -10,6 +11,7 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 const DEFAULT_API_URL = "http://localhost:5000/api";
 const REQUEST_TIMEOUT_MS = 5000;
+const DOCUMENT_PROCESSING_TIMEOUT_MS = 10 * 60 * 1000;
 
 export function getApiBaseUrl(): string {
   const configured = process.env.NEXT_PUBLIC_API_URL?.trim();
@@ -30,7 +32,8 @@ export class ApiClientError extends Error {
 
 export async function apiRequest<T>(
   endpoint: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  timeoutMs = REQUEST_TIMEOUT_MS
 ): Promise<T> {
   const baseUrl = getApiBaseUrl();
   const normalizedEndpoint = endpoint.startsWith("/")
@@ -39,7 +42,7 @@ export async function apiRequest<T>(
   const url = `${baseUrl}${normalizedEndpoint}`;
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const response = await fetch(url, {
@@ -90,7 +93,8 @@ export async function apiRequest<T>(
  */
 export async function authenticatedApiRequest<T>(
   endpoint: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  timeoutMs = REQUEST_TIMEOUT_MS
 ): Promise<T> {
   const supabase = createSupabaseBrowserClient();
   if (!supabase) {
@@ -114,13 +118,17 @@ export async function authenticatedApiRequest<T>(
     );
   }
 
-  return apiRequest<T>(endpoint, {
-    ...options,
-    headers: {
-      ...options.headers,
-      Authorization: `Bearer ${session.access_token}`,
+  return apiRequest<T>(
+    endpoint,
+    {
+      ...options,
+      headers: {
+        ...options.headers,
+        Authorization: `Bearer ${session.access_token}`,
+      },
     },
-  });
+    timeoutMs
+  );
 }
 
 export async function authenticatedApiUpload<T>(
@@ -236,6 +244,32 @@ export async function uploadPdf(
     onProgress
   );
   return response.document;
+}
+
+export async function processDocument(
+  documentId: string
+): Promise<DocumentMetadata> {
+  const response = await authenticatedApiRequest<DocumentResponse>(
+    `/documents/${encodeURIComponent(documentId)}/process`,
+    { method: "POST" },
+    DOCUMENT_PROCESSING_TIMEOUT_MS
+  );
+  return response.document;
+}
+
+export async function fetchDocumentChunks(
+  documentId: string,
+  limit = 20,
+  offset = 0
+): Promise<DocumentChunksResponse> {
+  const query = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  });
+  return authenticatedApiRequest<DocumentChunksResponse>(
+    `/documents/${encodeURIComponent(documentId)}/chunks?${query.toString()}`,
+    { method: "GET" }
+  );
 }
 
 export async function deleteDocument(documentId: string): Promise<void> {

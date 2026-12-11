@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { DocumentMetadata, DocumentStatus } from "@virallens/shared";
 import { env } from "../config/env";
 import { getSupabaseAdmin } from "../config/supabase";
@@ -6,36 +7,50 @@ import { AppError } from "../utils/AppError";
 import type { PdfUploadInput } from "../utils/pdfValidation";
 
 const DOCUMENTS_BUCKET = "user-documents";
-const DOCUMENT_COLUMNS =
-  "id, filename, mime_type, file_size, status, created_at, updated_at";
+export const DOCUMENT_COLUMNS =
+  "id, filename, mime_type, file_size, status, processing_error, processing_started_at, pages_count, chunks_count, pages_without_text, active_chunk_generation_id, storage_path, created_at, updated_at";
 
-interface DocumentRow {
+export interface DocumentRow {
   id: string;
   filename: string;
   mime_type: string;
   file_size: number;
   status: DocumentStatus;
+  processing_error: string | null;
+  processing_started_at: string | null;
+  pages_count: number | null;
+  chunks_count: number;
+  pages_without_text: number[];
   created_at: string;
   updated_at: string;
-  storage_path?: string;
+  storage_path: string;
+  active_chunk_generation_id: string | null;
 }
 
-function mapDocument(row: DocumentRow): DocumentMetadata {
+export function mapDocument(row: DocumentRow): DocumentMetadata {
   return {
     id: row.id,
     filename: row.filename,
     mimeType: row.mime_type,
     fileSize: row.file_size,
     status: row.status,
+    processingError: row.processing_error,
+    processingStartedAt: row.processing_started_at,
+    pagesCount: row.pages_count,
+    chunksCount: row.chunks_count,
+    pagesWithoutText: row.pages_without_text,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }
 
-async function removeStoredObject(storagePath: string): Promise<boolean> {
+async function removeStoredObject(
+  storagePath: string,
+  supabase = getSupabaseAdmin()
+): Promise<boolean> {
   try {
-    const { error } = await getSupabaseAdmin()
-      .storage.from(DOCUMENTS_BUCKET)
+    const { error } = await supabase.storage
+      .from(DOCUMENTS_BUCKET)
       .remove([storagePath]);
     return !error;
   } catch {
@@ -172,9 +187,9 @@ export async function getUserDocument(
 
 export async function deleteUserDocument(
   userId: string,
-  documentId: string
+  documentId: string,
+  supabase: SupabaseClient = getSupabaseAdmin()
 ): Promise<void> {
-  const supabase = getSupabaseAdmin();
   const { data, error: lookupError } = await supabase
     .from("documents")
     .select("id, storage_path")
@@ -194,7 +209,7 @@ export async function deleteUserDocument(
     throw new AppError("Document not found", 404, "DOCUMENT_NOT_FOUND");
   }
 
-  if (!(await removeStoredObject(data.storage_path))) {
+  if (!(await removeStoredObject(data.storage_path, supabase))) {
     throw new AppError(
       "The document file could not be removed. Its record was kept; please retry.",
       502,

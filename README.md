@@ -71,7 +71,7 @@ virallens/
 
 ## Prerequisites
 
-- **Node.js** `>= 20.0.0`
+- **Node.js** `>= 20.16.0`
 - **npm** `>= 10.0.0`
 - A **Supabase** project (for authentication and PostgreSQL)
 
@@ -106,6 +106,8 @@ npm install
    - `SUPABASE_URL=https://your-project-ref.supabase.co`
    - `SUPABASE_SERVICE_ROLE_KEY=your-supabase-service-role-key`
    - `DOCUMENT_MAX_FILE_SIZE_MB=20` (optional; defaults to 20 MB, maximum 200 MB)
+   - `DOCUMENT_CHUNK_SIZE=1200` (optional; default maximum chunk size in characters)
+   - `DOCUMENT_CHUNK_OVERLAP=120` (optional; default overlap in characters, must be smaller than the chunk size)
 
    **Frontend (`apps/web/.env.local`):**
    ```bash
@@ -130,7 +132,9 @@ Apply the SQL migrations in order:
   supabase db push
   ```
 - **Option B — Supabase Dashboard SQL Editor:**
-  Run `supabase/migrations/20261211000001_phase1_profiles_and_extensions.sql`, then `supabase/migrations/20261211000002_phase2_documents_and_storage.sql`.
+  Run `supabase/migrations/20261211000001_phase1_profiles_and_extensions.sql`, `supabase/migrations/20261211000002_phase2_documents_and_storage.sql`, then `supabase/migrations/20261211000003_phase3_document_processing.sql`.
+
+For a project where Phase 1 and Phase 2 are already applied, run only `supabase/migrations/20261211000003_phase3_document_processing.sql` in the Supabase Dashboard SQL Editor. Do not rerun the previous migrations. The Phase 3 migration is committed as a file but is not executed by the application or build.
 
 The migrations:
 - Enables `pgcrypto` and `vector` (`pgvector`) extensions.
@@ -140,6 +144,7 @@ The migrations:
 - Enables Row Level Security (RLS) so authenticated users can only `SELECT` and `UPDATE` their own profile (`auth.uid() = id`).
 - Creates `public.documents` with owner-scoped RLS, indexes, lifecycle status checks, and cascading user ownership.
 - Creates the private `user-documents` Storage bucket, restricted to PDFs and 20 MB by default, with user-folder-scoped policies.
+- Adds the `processing` and `processed` document states, the owner-scoped `document_chunks` table, generation-aware chunk storage, and RLS.
 
 The backend enforces `DOCUMENT_MAX_FILE_SIZE_MB` (default 20 MB, maximum 200 MB). If raising it above 20 MB, also raise the bucket `file_size_limit` in the Phase 2 migration/project configuration. The browser reads the configured limit from the authenticated documents-list response.
 
@@ -173,7 +178,7 @@ Run all commands from the repository root:
 
 ---
 
-## Current Implementation Status (Phase 2)
+## Current Implementation Status (Phase 3)
 
 **Implemented:**
 - Monorepo with `apps/web`, `apps/server`, and `packages/shared`
@@ -186,14 +191,20 @@ Run all commands from the repository root:
 - User-scoped storage paths and document metadata RLS
 - PDF extension, MIME type, signature, empty-file, and size validation
 - My Documents upload, progress, listing, refresh, and confirmed deletion UI
+- Page-aware PDF text extraction, table-layout-aware text preservation, configurable chunking, and authenticated processing/retry APIs
+- Extracted-text preview with page references and clear scanned-page/password/corrupt-PDF errors
 
 **Not Yet Implemented (Future Phases):**
-- PDF text extraction, chunking, and document parsing
 - Embedding generation and `pgvector` similarity search
 - Google Gemini API integration, RAG chat, and conversation management
 
-**Known Limitations / Live Testing Note:**
-- Live signup/login and Phase 2 upload, RLS, and storage checks have not been performed in this implementation run. A read-only check of `public.profiles` using the configured backend key returned PostgreSQL permission error `42501`, so the Phase 1 database access configuration must be reviewed before live testing.
-- The Phase 2 migration must be applied after Phase 1. No document upload, PDF text extraction, or RAG functionality is implemented beyond secure storage and metadata management.
-- Future chunks and embeddings should reference `documents(id)` with `ON DELETE CASCADE`; the existing document-delete API removes the Storage object before deleting its metadata.
+**Processing and extraction notes:**
+- Apply the Phase 3 migration manually in the Supabase SQL Editor after Phase 1 and Phase 2. This implementation does not execute migrations or verify the new schema against the live Supabase project.
+- Authenticated `POST /api/documents/:id/process`, `GET /api/documents/:id/status`, and paginated `GET /api/documents/:id/chunks` endpoints are mounted under the existing authenticated documents router.
+- The backend reads each page in order, preserves page boundaries and approximate row/column spacing using positioned PDF text items, and writes chunk batches under a new generation. A generation becomes visible only after all of its chunks are saved; failures leave it unpublished and retryable.
+- Processing is synchronous and uses a database status claim to prevent duplicate work. A claim older than 30 minutes can be retried; generation IDs prevent a late stale request from publishing over the retry.
+- PDF text extraction cannot perform OCR. Pages without selectable text are listed in document metadata; PDFs with no selectable text fail with a scanned/image-only explanation.
+- Table row/cell reconstruction is best-effort because PDF text coordinates do not reliably encode semantic tables, especially for merged or multi-page cells. The preview retains line breaks and uses tabs for sufficiently separated columns; verify critical numeric tables against the source PDF.
+- Automated tests use valid generated PDF fixtures and unit-level chunking checks. Authenticated processing, RLS, storage downloads, and chunk persistence require applying the migration and testing with a real Supabase account.
+- To manually test: apply the Phase 3 migration, start the app with `npm run dev`, sign in using a real account, upload a selectable-text PDF from **My Documents**, wait for the real processing response, inspect the processed/page/chunk status, then open **View extracted text**. Try a scanned/image-only or malformed PDF to confirm the visible failure, and use **Retry processing** on a failed document.
 - Deleting a document through the API removes its Storage object before its database record. If the record deletion fails, the API reports the partial failure and keeps the metadata for retry. Deleting an auth user cascades database rows but does not remove Storage objects; account deletion requires a separate cleanup workflow.

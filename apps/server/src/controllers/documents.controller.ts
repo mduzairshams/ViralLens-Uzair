@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import type {
+  DocumentChunksResponse,
   DeleteDocumentResponse,
   DocumentListResponse,
   DocumentResponse,
@@ -10,6 +11,10 @@ import {
   listUserDocuments,
   uploadDocument,
 } from "../services/documents.service";
+import {
+  listUserDocumentChunks,
+  processUserDocument,
+} from "../services/documentProcessing.service";
 import { env } from "../config/env";
 import { AppError } from "../utils/AppError";
 import { validatePdfUpload } from "../utils/pdfValidation";
@@ -76,6 +81,89 @@ export async function getDocumentController(
 
     const document = await getUserDocument(req.user.id, documentId);
     const payload: DocumentResponse = { success: true, document };
+    res.status(200).json(payload);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function processDocumentController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    if (!req.user) {
+      throw new AppError("Authentication required", 401, "UNAUTHORIZED");
+    }
+    const documentId = req.params.id;
+    if (typeof documentId !== "string" || !UUID_PATTERN.test(documentId)) {
+      throw new AppError("Document not found", 404, "DOCUMENT_NOT_FOUND");
+    }
+
+    const document = await processUserDocument(req.user.id, documentId);
+    const payload: DocumentResponse = { success: true, document };
+    res.status(200).json(payload);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getDocumentStatusController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  await getDocumentController(req, res, next);
+}
+
+export async function getDocumentChunksController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    if (!req.user) {
+      throw new AppError("Authentication required", 401, "UNAUTHORIZED");
+    }
+    const documentId = req.params.id;
+    if (typeof documentId !== "string" || !UUID_PATTERN.test(documentId)) {
+      throw new AppError("Document not found", 404, "DOCUMENT_NOT_FOUND");
+    }
+
+    const rawLimit = req.query.limit;
+    const rawOffset = req.query.offset;
+    const limit = rawLimit === undefined ? 20 : Number(rawLimit);
+    const offset = rawOffset === undefined ? 0 : Number(rawOffset);
+    if (
+      (typeof rawLimit !== "undefined" && typeof rawLimit !== "string") ||
+      (typeof rawOffset !== "undefined" && typeof rawOffset !== "string") ||
+      !Number.isSafeInteger(limit) ||
+      limit < 1 ||
+      limit > 50 ||
+      !Number.isSafeInteger(offset) ||
+      offset < 0 ||
+      offset > 1_000_000
+    ) {
+      throw new AppError(
+        "Chunk pagination values are invalid.",
+        400,
+        "INVALID_CHUNK_PAGINATION"
+      );
+    }
+
+    const result = await listUserDocumentChunks(
+      req.user.id,
+      documentId,
+      limit,
+      offset
+    );
+    const payload: DocumentChunksResponse = {
+      success: true,
+      ...result,
+      limit,
+      offset,
+    };
     res.status(200).json(payload);
   } catch (error) {
     next(error);

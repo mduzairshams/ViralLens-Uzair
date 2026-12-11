@@ -2,8 +2,11 @@ import multer from "multer";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import {
   deleteDocumentController,
+  getDocumentChunksController,
   getDocumentController,
+  getDocumentStatusController,
   listDocumentsController,
+  processDocumentController,
   uploadDocumentController,
 } from "../controllers/documents.controller";
 import { env } from "../config/env";
@@ -73,6 +76,9 @@ function handlePdfUpload(
 router.use(requireAuth);
 router.post("/", handlePdfUpload, uploadDocumentController);
 router.get("/", listDocumentsController);
+router.post("/:id/process", processDocumentController);
+router.get("/:id/status", getDocumentStatusController);
+router.get("/:id/chunks", getDocumentChunksController);
 router.get("/:id", getDocumentController);
 router.delete("/:id", deleteDocumentController);
 

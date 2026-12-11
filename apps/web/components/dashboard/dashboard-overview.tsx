@@ -234,7 +234,7 @@ export function DashboardOverview() {
                     className="flex items-center gap-3 px-4 py-3.5"
                   >
                     <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent text-primary">
-                      {document.status === "uploaded" ? (
+                      {document.status === "processed" ? (
                         <CheckCircle2 className="h-4 w-4" />
                       ) : (
                         <FileText className="h-4 w-4" />
@@ -251,14 +251,20 @@ export function DashboardOverview() {
                     </div>
                     <Badge
                       variant={
-                        document.status === "uploaded"
+                        document.status === "processed"
                           ? "success"
                           : document.status === "failed"
                             ? "destructive"
                             : "warning"
                       }
                     >
-                      {document.status}
+                      {document.status === "failed"
+                        ? "Processing failed"
+                        : document.status === "processed"
+                          ? "Processed"
+                          : document.status === "processing"
+                            ? "Processing"
+                            : "Uploaded"}
                     </Badge>
                   </div>
                 ))}

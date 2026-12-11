@@ -4,20 +4,27 @@ import * as React from "react";
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
   FileText,
   Loader2,
+  RefreshCw,
   Trash2,
   UploadCloud,
 } from "lucide-react";
 import {
   DEFAULT_DOCUMENT_MAX_FILE_SIZE_BYTES,
+  type DocumentChunk,
   type DocumentMetadata,
   type DocumentStatus,
 } from "@virallens/shared";
 import {
   ApiClientError,
   deleteDocument,
+  fetchDocumentChunks,
   fetchDocuments,
+  processDocument,
   uploadPdf,
 } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
@@ -58,13 +65,23 @@ function formatUploadDate(value: string): string {
 function statusVariant(
   status: DocumentStatus
 ): "success" | "warning" | "destructive" {
-  if (status === "uploaded") {
+  if (status === "processed") {
     return "success";
   }
   if (status === "failed") {
     return "destructive";
   }
   return "warning";
+}
+
+function isStaleProcessing(document: DocumentMetadata): boolean {
+  if (document.status !== "processing") {
+    return false;
+  }
+  const startedAt = document.processingStartedAt
+    ? new Date(document.processingStartedAt).getTime()
+    : Number.NaN;
+  return !Number.isFinite(startedAt) || Date.now() - startedAt > 30 * 60 * 1000;
 }
 
 export function DocumentsManager() {
@@ -77,9 +94,20 @@ export function DocumentsManager() {
   const [isLoading, setIsLoading] = React.useState(true);
   const [isUploading, setIsUploading] = React.useState(false);
   const [uploadProgress, setUploadProgress] = React.useState(0);
+  const [processingDocumentId, setProcessingDocumentId] = React.useState<
+    string | null
+  >(null);
   const [deletingDocumentId, setDeletingDocumentId] = React.useState<
     string | null
   >(null);
+  const [previewDocumentId, setPreviewDocumentId] = React.useState<
+    string | null
+  >(null);
+  const [previewChunks, setPreviewChunks] = React.useState<DocumentChunk[]>([]);
+  const [previewChunkOffset, setPreviewChunkOffset] = React.useState(0);
+  const [previewChunkTotal, setPreviewChunkTotal] = React.useState(0);
+  const [isLoadingChunks, setIsLoadingChunks] = React.useState(false);
+  const [previewError, setPreviewError] = React.useState<string | null>(null);
   const [isDragging, setIsDragging] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [successMessage, setSuccessMessage] = React.useState<string | null>(
@@ -148,20 +176,95 @@ export function DocumentsManager() {
     setErrorMessage(null);
     setSuccessMessage(null);
 
+    let uploadedDocument: DocumentMetadata | null = null;
     try {
-      const document = await uploadPdf(selectedFile, setUploadProgress);
+      uploadedDocument = await uploadPdf(selectedFile, setUploadProgress);
       setSelectedFile(null);
-      setSuccessMessage(`“${document.filename}” was uploaded successfully.`);
+      setSuccessMessage(
+        `“${uploadedDocument.filename}” was uploaded. Extracting its text…`
+      );
+      setIsUploading(false);
+      setProcessingDocumentId(uploadedDocument.id);
+      const document = await processDocument(uploadedDocument.id);
       await loadDocuments();
+      if (document.status === "processed") {
+        setSuccessMessage(`“${document.filename}” was processed successfully.`);
+      } else {
+        setSuccessMessage(null);
+        setErrorMessage(
+          document.processingError ??
+            "The PDF was uploaded, but its text could not be processed."
+        );
+      }
     } catch (error) {
-      setErrorMessage(getErrorMessage(error));
+      await loadDocuments();
+      setErrorMessage(
+        uploadedDocument
+          ? `The PDF was uploaded, but processing could not be completed: ${getErrorMessage(error)}`
+          : getErrorMessage(error)
+      );
     } finally {
       setIsUploading(false);
+      setProcessingDocumentId(null);
       setUploadProgress(0);
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
       }
     }
+  };
+
+  const handleProcess = async (document: DocumentMetadata) => {
+    setProcessingDocumentId(document.id);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    try {
+      const processedDocument = await processDocument(document.id);
+      await loadDocuments();
+      if (processedDocument.status === "processed") {
+        setSuccessMessage(
+          `“${processedDocument.filename}” was processed successfully.`
+        );
+      } else {
+        setErrorMessage(
+          processedDocument.processingError ??
+            "The PDF text could not be processed. Please retry."
+        );
+      }
+    } catch (error) {
+      await loadDocuments();
+      setErrorMessage(getErrorMessage(error));
+    } finally {
+      setProcessingDocumentId(null);
+    }
+  };
+
+  const loadChunkPage = async (documentId: string, offset: number) => {
+    setIsLoadingChunks(true);
+    setPreviewError(null);
+    try {
+      const result = await fetchDocumentChunks(documentId, 10, offset);
+      setPreviewChunks(result.chunks);
+      setPreviewChunkOffset(result.offset);
+      setPreviewChunkTotal(result.total);
+    } catch (error) {
+      setPreviewError(getErrorMessage(error));
+    } finally {
+      setIsLoadingChunks(false);
+    }
+  };
+
+  const handleTogglePreview = async (documentId: string) => {
+    if (previewDocumentId === documentId) {
+      setPreviewDocumentId(null);
+      setPreviewChunks([]);
+      setPreviewError(null);
+      return;
+    }
+    setPreviewDocumentId(documentId);
+    setPreviewChunkOffset(0);
+    setPreviewChunks([]);
+    setPreviewError(null);
+    await loadChunkPage(documentId, 0);
   };
 
   const handleDelete = async (document: DocumentMetadata) => {
@@ -180,6 +283,10 @@ export function DocumentsManager() {
       setDocuments((current) =>
         current.filter((item) => item.id !== document.id)
       );
+      if (previewDocumentId === document.id) {
+        setPreviewDocumentId(null);
+        setPreviewChunks([]);
+      }
       setSuccessMessage(`“${document.filename}” was deleted.`);
       await loadDocuments();
     } catch (error) {
@@ -213,8 +320,8 @@ export function DocumentsManager() {
             Upload a PDF
           </CardTitle>
           <CardDescription>
-            Add a private document to your workspace. PDF processing and chat
-            will be introduced in a later phase.
+            Add a private PDF. Text extraction starts after upload; scanned
+            pages are reported because OCR is not available in this phase.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -401,27 +508,179 @@ export function DocumentsManager() {
                         {formatUploadDate(document.createdAt)}
                       </p>
                       <Badge variant={statusVariant(document.status)}>
-                        {document.status}
+                        {isStaleProcessing(document)
+                          ? "Processing stalled"
+                          : document.status === "processed"
+                          ? "Processed"
+                          : document.status === "processing"
+                            ? "Processing"
+                            : document.status === "uploaded"
+                              ? "Uploaded"
+                              : document.status === "failed"
+                                ? "Processing failed"
+                                : "Uploading"}
                       </Badge>
+                      {document.status === "processed" ? (
+                        <p className="text-xs text-muted-foreground">
+                          {document.pagesCount ?? 0}{" "}
+                          {document.pagesCount === 1 ? "page" : "pages"} ·{" "}
+                          {document.chunksCount}{" "}
+                          {document.chunksCount === 1 ? "text chunk" : "text chunks"}
+                        </p>
+                      ) : null}
+                      {document.processingError ? (
+                        <p className="text-xs text-destructive" role="alert">
+                          {document.processingError}
+                        </p>
+                      ) : null}
+                      {document.pagesWithoutText.length > 0 ? (
+                        <p className="text-xs text-amber-700">
+                          No selectable text was found on page
+                          {document.pagesWithoutText.length === 1 ? "" : "s"}{" "}
+                          {document.pagesWithoutText.join(", ")}. These may
+                          require OCR.
+                        </p>
+                      ) : null}
                     </div>
                   </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void handleDelete(document)}
-                    disabled={deletingDocumentId !== null || isUploading}
-                    aria-label={`Delete ${document.filename}`}
-                    className="text-destructive hover:bg-destructive/5 hover:text-destructive sm:shrink-0"
-                  >
-                    {deletingDocumentId === document.id ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Trash2 className="h-3.5 w-3.5" />
-                    )}
-                    Delete
-                  </Button>
+                  <div className="flex flex-wrap gap-2 sm:shrink-0">
+                    {document.status === "uploaded" ||
+                    document.status === "failed" ||
+                    isStaleProcessing(document) ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void handleProcess(document)}
+                        disabled={processingDocumentId !== null || isUploading}
+                      >
+                        {processingDocumentId === document.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <RefreshCw className="h-3.5 w-3.5" />
+                        )}
+                        {document.status === "failed" ||
+                        isStaleProcessing(document)
+                          ? "Retry processing"
+                          : "Process"}
+                      </Button>
+                    ) : null}
+                    {document.status === "processed" ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void handleTogglePreview(document.id)}
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        {previewDocumentId === document.id
+                          ? "Hide text"
+                          : "View extracted text"}
+                      </Button>
+                    ) : null}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void handleDelete(document)}
+                      disabled={
+                        deletingDocumentId !== null ||
+                        isUploading ||
+                        processingDocumentId === document.id
+                      }
+                      aria-label={`Delete ${document.filename}`}
+                      className="text-destructive hover:bg-destructive/5 hover:text-destructive"
+                    >
+                      {deletingDocumentId === document.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-3.5 w-3.5" />
+                      )}
+                      Delete
+                    </Button>
+                  </div>
                 </CardContent>
+                {previewDocumentId === document.id ? (
+                  <CardContent className="space-y-3 border-t border-border pt-4">
+                    <h3 className="text-sm font-semibold">
+                      Extracted text and page references
+                    </h3>
+                    {previewError ? (
+                      <p role="alert" className="text-sm text-destructive">
+                        {previewError}
+                      </p>
+                    ) : null}
+                    {isLoadingChunks ? (
+                      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Loading extracted text…
+                      </p>
+                    ) : previewChunks.length > 0 ? (
+                      <div className="space-y-3">
+                        {previewChunks.map((chunk) => (
+                          <article
+                            key={chunk.id}
+                            className="rounded-lg border border-border bg-background p-3"
+                          >
+                            <p className="mb-2 text-xs font-medium text-muted-foreground">
+                              Chunk {chunk.chunkIndex + 1} ·{" "}
+                              {chunk.pageStart === chunk.pageEnd
+                                ? `Page ${chunk.pageStart}`
+                                : `Pages ${chunk.pageStart}–${chunk.pageEnd}`}
+                            </p>
+                            <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-6 text-foreground">
+                              {chunk.content}
+                            </pre>
+                          </article>
+                        ))}
+                        <div className="flex items-center justify-between">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              void loadChunkPage(
+                                document.id,
+                                Math.max(0, previewChunkOffset - 10)
+                              )
+                            }
+                            disabled={previewChunkOffset === 0 || isLoadingChunks}
+                          >
+                            <ChevronLeft className="h-4 w-4" />
+                            Previous
+                          </Button>
+                          <span className="text-xs text-muted-foreground">
+                            {previewChunkOffset + 1}–
+                            {Math.min(previewChunkOffset + previewChunks.length, previewChunkTotal)}{" "}
+                            of {previewChunkTotal}
+                          </span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              void loadChunkPage(
+                                document.id,
+                                previewChunkOffset + 10
+                              )
+                            }
+                            disabled={
+                              previewChunkOffset + previewChunks.length >=
+                                previewChunkTotal || isLoadingChunks
+                            }
+                          >
+                            Next
+                            <ChevronRight className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </div>
+                    ) : previewError ? null : (
+                      <p className="text-sm text-muted-foreground">
+                        No extracted text is available.
+                      </p>
+                    )}
+                  </CardContent>
+                ) : null}
               </Card>
             ))}
           </div>

@@ -25,7 +25,12 @@ export interface AuthMeResponse {
   user: UserProfile;
 }
 
-export type DocumentStatus = "uploading" | "uploaded" | "failed";
+export type DocumentStatus =
+  | "uploading"
+  | "uploaded"
+  | "processing"
+  | "processed"
+  | "failed";
 export const DEFAULT_DOCUMENT_MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024;
 
 export interface DocumentMetadata {
@@ -34,8 +39,23 @@ export interface DocumentMetadata {
   mimeType: string;
   fileSize: number;
   status: DocumentStatus;
+  processingError: string | null;
+  processingStartedAt: string | null;
+  pagesCount: number | null;
+  chunksCount: number;
+  pagesWithoutText: number[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface DocumentChunk {
+  id: string;
+  chunkIndex: number;
+  content: string;
+  pageStart: number;
+  pageEnd: number;
+  metadata: Record<string, unknown>;
+  createdAt: string;
 }
 
 export interface DocumentListResponse {
@@ -47,6 +67,14 @@ export interface DocumentListResponse {
 export interface DocumentResponse {
   success: true;
   document: DocumentMetadata;
+}
+
+export interface DocumentChunksResponse {
+  success: true;
+  chunks: DocumentChunk[];
+  total: number;
+  limit: number;
+  offset: number;
 }
 
 export interface DeleteDocumentResponse {

@@ -11,8 +11,13 @@ interface EnvConfig {
   supabaseUrl: string;
   supabaseServiceRoleKey: string;
   documentMaxFileSizeBytes: number;
+  documentChunkSize: number;
+  documentChunkOverlap: number;
 }
 const MAX_DOCUMENT_MAX_FILE_SIZE_MB = 200;
+const DEFAULT_DOCUMENT_CHUNK_SIZE = 1200;
+const DEFAULT_DOCUMENT_CHUNK_OVERLAP = 120;
+const MAX_DOCUMENT_CHUNK_SIZE = 10000;
 
 function parseDocumentMaxFileSizeBytes(value: string | undefined): number {
   const parsed =
@@ -22,6 +27,11 @@ function parseDocumentMaxFileSizeBytes(value: string | undefined): number {
   return Number.isFinite(parsed) && parsed > 0
     ? Math.floor(parsed * 1024 * 1024)
     : Number.NaN;
+}
+
+function parseInteger(value: string | undefined, fallback: number): number {
+  const parsed = value === undefined ? fallback : Number(value);
+  return Number.isInteger(parsed) ? parsed : Number.NaN;
 }
 
 function parsePort(value: string | undefined, fallback: number): number {
@@ -72,6 +82,14 @@ export const env: EnvConfig = {
   documentMaxFileSizeBytes: parseDocumentMaxFileSizeBytes(
     process.env.DOCUMENT_MAX_FILE_SIZE_MB
   ),
+  documentChunkSize: parseInteger(
+    process.env.DOCUMENT_CHUNK_SIZE,
+    DEFAULT_DOCUMENT_CHUNK_SIZE
+  ),
+  documentChunkOverlap: parseInteger(
+    process.env.DOCUMENT_CHUNK_OVERLAP,
+    DEFAULT_DOCUMENT_CHUNK_OVERLAP
+  ),
 };
 
 /**
@@ -99,6 +117,26 @@ export function validateEnv(): void {
   ) {
     issues.push(
       `DOCUMENT_MAX_FILE_SIZE_MB must be greater than 0 and no more than ${MAX_DOCUMENT_MAX_FILE_SIZE_MB}`
+    );
+  }
+
+  if (
+    !Number.isInteger(env.documentChunkSize) ||
+    env.documentChunkSize < 200 ||
+    env.documentChunkSize > MAX_DOCUMENT_CHUNK_SIZE
+  ) {
+    issues.push(
+      `DOCUMENT_CHUNK_SIZE must be an integer between 200 and ${MAX_DOCUMENT_CHUNK_SIZE}`
+    );
+  }
+
+  if (
+    !Number.isInteger(env.documentChunkOverlap) ||
+    env.documentChunkOverlap < 0 ||
+    env.documentChunkOverlap >= env.documentChunkSize
+  ) {
+    issues.push(
+      "DOCUMENT_CHUNK_OVERLAP must be a non-negative integer smaller than DOCUMENT_CHUNK_SIZE"
     );
   }
 
