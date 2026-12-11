@@ -65,7 +65,7 @@ function formatUploadDate(value: string): string {
 function statusVariant(
   status: DocumentStatus
 ): "success" | "warning" | "destructive" {
-  if (status === "processed") {
+  if (status === "ready" || status === "processed") {
     return "success";
   }
   if (status === "failed") {
@@ -74,14 +74,44 @@ function statusVariant(
   return "warning";
 }
 
+function isInFlightProcessingStatus(status: DocumentStatus): boolean {
+  return (
+    status === "extracting" ||
+    status === "embedding" ||
+    status === "processing"
+  );
+}
+
 function isStaleProcessing(document: DocumentMetadata): boolean {
-  if (document.status !== "processing") {
+  if (!isInFlightProcessingStatus(document.status)) {
     return false;
   }
   const startedAt = document.processingStartedAt
     ? new Date(document.processingStartedAt).getTime()
     : Number.NaN;
   return !Number.isFinite(startedAt) || Date.now() - startedAt > 30 * 60 * 1000;
+}
+
+function getStatusLabel(document: DocumentMetadata): string {
+  if (isStaleProcessing(document)) {
+    return "Processing stalled";
+  }
+  switch (document.status) {
+    case "ready":
+    case "processed":
+      return "Ready for retrieval";
+    case "extracting":
+    case "processing":
+      return "Extracting text";
+    case "embedding":
+      return "Generating embeddings";
+    case "uploaded":
+      return "Uploaded";
+    case "failed":
+      return "Failed";
+    default:
+      return "Uploading";
+  }
 }
 
 export function DocumentsManager() {
@@ -181,19 +211,21 @@ export function DocumentsManager() {
       uploadedDocument = await uploadPdf(selectedFile, setUploadProgress);
       setSelectedFile(null);
       setSuccessMessage(
-        `“${uploadedDocument.filename}” was uploaded. Extracting its text…`
+        `“${uploadedDocument.filename}” was uploaded. Extracting text and generating embeddings…`
       );
       setIsUploading(false);
       setProcessingDocumentId(uploadedDocument.id);
       const document = await processDocument(uploadedDocument.id);
       await loadDocuments();
-      if (document.status === "processed") {
-        setSuccessMessage(`“${document.filename}” was processed successfully.`);
+      if (document.status === "ready" || document.status === "processed") {
+        setSuccessMessage(
+          `“${document.filename}” is ready for semantic retrieval.`
+        );
       } else {
         setSuccessMessage(null);
         setErrorMessage(
           document.processingError ??
-            "The PDF was uploaded, but its text could not be processed."
+            "The PDF was uploaded, but its text or embeddings could not be processed."
         );
       }
     } catch (error) {
@@ -220,14 +252,17 @@ export function DocumentsManager() {
     try {
       const processedDocument = await processDocument(document.id);
       await loadDocuments();
-      if (processedDocument.status === "processed") {
+      if (
+        processedDocument.status === "ready" ||
+        processedDocument.status === "processed"
+      ) {
         setSuccessMessage(
-          `“${processedDocument.filename}” was processed successfully.`
+          `“${processedDocument.filename}” is ready for semantic retrieval.`
         );
       } else {
         setErrorMessage(
           processedDocument.processingError ??
-            "The PDF text could not be processed. Please retry."
+            "The PDF text or embeddings could not be processed. Please retry."
         );
       }
     } catch (error) {
@@ -508,24 +543,21 @@ export function DocumentsManager() {
                         {formatUploadDate(document.createdAt)}
                       </p>
                       <Badge variant={statusVariant(document.status)}>
-                        {isStaleProcessing(document)
-                          ? "Processing stalled"
-                          : document.status === "processed"
-                          ? "Processed"
-                          : document.status === "processing"
-                            ? "Processing"
-                            : document.status === "uploaded"
-                              ? "Uploaded"
-                              : document.status === "failed"
-                                ? "Processing failed"
-                                : "Uploading"}
+                        {getStatusLabel(document)}
                       </Badge>
-                      {document.status === "processed" ? (
+                      {document.status === "ready" ||
+                      document.status === "processed" ? (
                         <p className="text-xs text-muted-foreground">
                           {document.pagesCount ?? 0}{" "}
                           {document.pagesCount === 1 ? "page" : "pages"} ·{" "}
                           {document.chunksCount}{" "}
-                          {document.chunksCount === 1 ? "text chunk" : "text chunks"}
+                          {document.chunksCount === 1
+                            ? "text chunk"
+                            : "text chunks"}{" "}
+                          · {document.embeddingsCount}{" "}
+                          {document.embeddingsCount === 1
+                            ? "embedding"
+                            : "embeddings"}
                         </p>
                       ) : null}
                       {document.processingError ? (
@@ -565,7 +597,8 @@ export function DocumentsManager() {
                           : "Process"}
                       </Button>
                     ) : null}
-                    {document.status === "processed" ? (
+                    {document.status === "ready" ||
+                    document.status === "processed" ? (
                       <Button
                         type="button"
                         variant="outline"

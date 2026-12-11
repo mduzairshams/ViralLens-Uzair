@@ -10,9 +10,10 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "tsc --noEmit -p tsconfig.json",
-    "test": "tsx --test test/documents-validation.test.ts test/pdf-processing.test.ts test/document-processing.test.ts"
+    "test": "tsx --test test/documents-validation.test.ts test/pdf-processing.test.ts test/document-processing.test.ts test/gemini-embeddings.test.ts test/semantic-search.test.ts"
   },
   "dependencies": {
+    "@google/genai": "^0.14.0",
     "@supabase/supabase-js": "^2.49.1",
     "@virallens/shared": "*",
     "cors": "^2.8.5",

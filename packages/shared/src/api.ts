@@ -28,10 +28,14 @@ export interface AuthMeResponse {
 export type DocumentStatus =
   | "uploading"
   | "uploaded"
+  | "extracting"
+  | "embedding"
+  | "ready"
   | "processing"
   | "processed"
   | "failed";
 export const DEFAULT_DOCUMENT_MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024;
+export const DEFAULT_EMBEDDING_DIMENSIONS = 768;
 
 export interface DocumentMetadata {
   id: string;
@@ -43,6 +47,8 @@ export interface DocumentMetadata {
   processingStartedAt: string | null;
   pagesCount: number | null;
   chunksCount: number;
+  embeddingsCount: number;
+  embeddingModel: string | null;
   pagesWithoutText: number[];
   createdAt: string;
   updatedAt: string;
@@ -80,4 +86,28 @@ export interface DocumentChunksResponse {
 export interface DeleteDocumentResponse {
   success: true;
   message: string;
+}
+
+export interface SemanticSearchRequest {
+  query: string;
+  documentId?: string;
+  limit?: number;
+}
+
+export interface SemanticSearchResultItem {
+  chunkId: string;
+  documentId: string;
+  filename: string;
+  chunkIndex: number;
+  content: string;
+  pageStart: number;
+  pageEnd: number;
+  similarity: number;
+}
+
+export interface SemanticSearchResponse {
+  success: true;
+  query: string;
+  results: SemanticSearchResultItem[];
+  total: number;
 }

@@ -6,6 +6,8 @@ import type {
   DocumentMetadata,
   DocumentResponse,
   HealthCheckResponse,
+  SemanticSearchRequest,
+  SemanticSearchResponse,
 } from "@virallens/shared";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -275,5 +277,14 @@ export async function fetchDocumentChunks(
 export async function deleteDocument(documentId: string): Promise<void> {
   await authenticatedApiRequest(`/documents/${encodeURIComponent(documentId)}`, {
     method: "DELETE",
+  });
+}
+
+export async function semanticSearch(
+  payload: SemanticSearchRequest
+): Promise<SemanticSearchResponse> {
+  return authenticatedApiRequest<SemanticSearchResponse>("/search/semantic", {
+    method: "POST",
+    body: JSON.stringify(payload),
   });
 }

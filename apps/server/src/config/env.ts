@@ -1,6 +1,9 @@
 import dotenv from "dotenv";
 import path from "node:path";
-import { DEFAULT_DOCUMENT_MAX_FILE_SIZE_BYTES } from "@virallens/shared";
+import {
+  DEFAULT_DOCUMENT_MAX_FILE_SIZE_BYTES,
+  DEFAULT_EMBEDDING_DIMENSIONS,
+} from "@virallens/shared";
 
 dotenv.config({ path: path.resolve(process.cwd(), ".env") });
 
@@ -10,6 +13,10 @@ interface EnvConfig {
   corsOrigins: string[];
   supabaseUrl: string;
   supabaseServiceRoleKey: string;
+  geminiApiKey: string;
+  geminiEmbeddingModel: string;
+  geminiEmbeddingDimensions: number;
+  geminiEmbeddingBatchSize: number;
   documentMaxFileSizeBytes: number;
   documentChunkSize: number;
   documentChunkOverlap: number;
@@ -18,6 +25,8 @@ const MAX_DOCUMENT_MAX_FILE_SIZE_MB = 200;
 const DEFAULT_DOCUMENT_CHUNK_SIZE = 1200;
 const DEFAULT_DOCUMENT_CHUNK_OVERLAP = 120;
 const MAX_DOCUMENT_CHUNK_SIZE = 10000;
+const DEFAULT_GEMINI_EMBEDDING_MODEL = "gemini-embedding-001";
+const DEFAULT_GEMINI_EMBEDDING_BATCH_SIZE = 20;
 
 function parseDocumentMaxFileSizeBytes(value: string | undefined): number {
   const parsed =
@@ -30,7 +39,11 @@ function parseDocumentMaxFileSizeBytes(value: string | undefined): number {
 }
 
 function parseInteger(value: string | undefined, fallback: number): number {
-  const parsed = value === undefined ? fallback : Number(value);
+  const trimmed = value?.trim();
+  if (!trimmed) {
+    return fallback;
+  }
+  const parsed = Number(trimmed);
   return Number.isInteger(parsed) ? parsed : Number.NaN;
 }
 
@@ -79,6 +92,17 @@ export const env: EnvConfig = {
   corsOrigins: parseCorsOrigins(process.env.CORS_ORIGIN),
   supabaseUrl: process.env.SUPABASE_URL?.trim() || "",
   supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || "",
+  geminiApiKey: process.env.GEMINI_API_KEY?.trim() || "",
+  geminiEmbeddingModel:
+    process.env.GEMINI_EMBEDDING_MODEL?.trim() || DEFAULT_GEMINI_EMBEDDING_MODEL,
+  geminiEmbeddingDimensions: parseInteger(
+    process.env.GEMINI_EMBEDDING_DIMENSIONS,
+    DEFAULT_EMBEDDING_DIMENSIONS
+  ),
+  geminiEmbeddingBatchSize: parseInteger(
+    process.env.GEMINI_EMBEDDING_BATCH_SIZE,
+    DEFAULT_GEMINI_EMBEDDING_BATCH_SIZE
+  ),
   documentMaxFileSizeBytes: parseDocumentMaxFileSizeBytes(
     process.env.DOCUMENT_MAX_FILE_SIZE_MB
   ),
@@ -137,6 +161,26 @@ export function validateEnv(): void {
   ) {
     issues.push(
       "DOCUMENT_CHUNK_OVERLAP must be a non-negative integer smaller than DOCUMENT_CHUNK_SIZE"
+    );
+  }
+
+  if (
+    !Number.isInteger(env.geminiEmbeddingDimensions) ||
+    env.geminiEmbeddingDimensions < 128 ||
+    env.geminiEmbeddingDimensions > 3072
+  ) {
+    issues.push(
+      "GEMINI_EMBEDDING_DIMENSIONS must be an integer between 128 and 3072"
+    );
+  }
+
+  if (
+    !Number.isInteger(env.geminiEmbeddingBatchSize) ||
+    env.geminiEmbeddingBatchSize < 1 ||
+    env.geminiEmbeddingBatchSize > 100
+  ) {
+    issues.push(
+      "GEMINI_EMBEDDING_BATCH_SIZE must be an integer between 1 and 100"
     );
   }
 

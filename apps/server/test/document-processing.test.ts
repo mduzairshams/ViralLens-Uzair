@@ -18,8 +18,19 @@ interface FakeChunk extends Record<string, unknown> {
   page_start: number;
   page_end: number;
   metadata: Record<string, never>;
+  embedding: string | null;
+  embedding_model: string | null;
+  embedded_at: string | null;
   created_at: string;
 }
+
+const mockEmbedChunks = async (texts: string[]): Promise<number[][]> =>
+  texts.map((_, idx) => {
+    const vec = Array.from({ length: 768 }, (__, dim) =>
+      dim === idx % 768 ? 1 : 0
+    );
+    return vec;
+  });
 
 interface FakeDocument extends DocumentRow {
   user_id: string;
@@ -50,6 +61,8 @@ class FakeSupabase {
         processing_started_at: null,
         pages_count: null,
         chunks_count: 0,
+        embeddings_count: 0,
+        embedding_model: null,
         pages_without_text: [],
         active_chunk_generation_id: null,
         storage_path: `${ownerId}/${documentId}.pdf`,
@@ -89,6 +102,7 @@ class FakeQuery {
   private values: Record<string, unknown> = {};
   private readonly equals = new Map<string, unknown>();
   private readonly notEquals = new Map<string, unknown>();
+  private readonly isNullChecks = new Map<string, unknown>();
   private claimCondition: string | null = null;
   private rangeStart = 0;
   private rangeEnd = Number.MAX_SAFE_INTEGER;
@@ -124,6 +138,11 @@ class FakeQuery {
     return this;
   }
 
+  is(column: string, value: unknown): this {
+    this.isNullChecks.set(column, value);
+    return this;
+  }
+
   or(condition: string): this {
     this.claimCondition = condition;
     return this;
@@ -153,6 +172,9 @@ class FakeQuery {
 
     for (const value of values) {
       this.client.chunks.push({
+        embedding: null,
+        embedding_model: null,
+        embedded_at: null,
         ...value,
         id: `chunk-${this.client.chunks.length + 1}`,
         created_at: new Date().toISOString(),
@@ -188,7 +210,17 @@ class FakeQuery {
         return false;
       }
     }
-    if (this.claimCondition && row.status === "processing") {
+    for (const [column, value] of this.isNullChecks) {
+      if ((row[column] ?? null) !== value) {
+        return false;
+      }
+    }
+    if (
+      this.claimCondition &&
+      (row.status === "processing" ||
+        row.status === "extracting" ||
+        row.status === "embedding")
+    ) {
       const cutoff = this.claimCondition.split("processing_started_at.lt.")[1];
       const startedAt = row.processing_started_at;
       if (
@@ -261,15 +293,22 @@ function fixture(text: string): Buffer {
 test("processing publishes chunks only after complete extraction and replaces old generations", async () => {
   const fake = new FakeSupabase(fixture("Original document text."));
   const client = fake.asClient();
-  const first = await processUserDocument("owner-1", "document-1", client);
+  const first = await processUserDocument("owner-1", "document-1", client, {
+    embedChunks: mockEmbedChunks,
+  });
   const firstGeneration = fake.documents[0].active_chunk_generation_id;
-  assert.equal(first.status, "processed");
+  assert.equal(first.status, "ready", first.processingError ?? "no processingError");
   assert.equal(first.chunksCount, 1);
+  assert.equal(first.embeddingsCount, 1);
   assert.equal(fake.chunks.length, 1);
+  assert.ok(fake.chunks[0].embedding);
 
   fake.source = fixture("Replacement text is the only active document content.");
-  const second = await processUserDocument("owner-1", "document-1", client);
-  assert.equal(second.status, "processed");
+  const second = await processUserDocument("owner-1", "document-1", client, {
+    embedChunks: mockEmbedChunks,
+  });
+  assert.equal(second.status, "ready");
+  assert.equal(second.embeddingsCount, 1);
   assert.notEqual(fake.documents[0].active_chunk_generation_id, firstGeneration);
   assert.equal(fake.chunks.length, 1);
   assert.equal(fake.chunks[0].generation_id, fake.documents[0].active_chunk_generation_id);
@@ -296,7 +335,8 @@ test("rejects concurrent processing of the same document", async () => {
   const firstRequest = processUserDocument(
     "owner-1",
     "document-1",
-    fake.asClient()
+    fake.asClient(),
+    { embedChunks: mockEmbedChunks }
   );
   for (let attempt = 0; attempt < 50 && fake.downloads === 0; attempt += 1) {
     await new Promise((resolve) => setImmediate(resolve));
@@ -304,14 +344,16 @@ test("rejects concurrent processing of the same document", async () => {
   assert.equal(fake.downloads, 1);
 
   await assert.rejects(
-    processUserDocument("owner-1", "document-1", fake.asClient()),
+    processUserDocument("owner-1", "document-1", fake.asClient(), {
+      embedChunks: mockEmbedChunks,
+    }),
     (error: unknown) =>
       error instanceof AppError &&
       error.statusCode === 409 &&
       error.code === "DOCUMENT_PROCESSING_IN_PROGRESS"
   );
   release();
-  assert.equal((await firstRequest).status, "processed");
+  assert.equal((await firstRequest).status, "ready");
 });
 
 test("reclaims stale processing and discards its unpublished chunks", async () => {
@@ -331,15 +373,19 @@ test("reclaims stale processing and discards its unpublished chunks", async () =
     page_start: 1,
     page_end: 1,
     metadata: {},
+    embedding: "[0.1,0.2]",
+    embedding_model: "gemini-embedding-001",
+    embedded_at: new Date().toISOString(),
     created_at: new Date().toISOString(),
   });
 
   const result = await processUserDocument(
     "owner-1",
     "document-1",
-    fake.asClient()
+    fake.asClient(),
+    { embedChunks: mockEmbedChunks }
   );
-  assert.equal(result.status, "processed");
+  assert.equal(result.status, "ready");
   assert.equal(fake.chunks.length, 1);
   assert.equal(fake.chunks[0].content.includes("Recovered document"), true);
   assert.notEqual(fake.chunks[0].generation_id, "old-generation");
@@ -355,9 +401,10 @@ test("reports scanned PDFs and cleans up partially saved chunks after a failure"
   const mixedResult = await processUserDocument(
     "owner-1",
     "document-1",
-    mixed.asClient()
+    mixed.asClient(),
+    { embedChunks: mockEmbedChunks }
   );
-  assert.equal(mixedResult.status, "processed");
+  assert.equal(mixedResult.status, "ready");
   assert.deepEqual(mixedResult.pagesWithoutText, [2]);
 
   const scanned = new FakeSupabase(createPdfFixture([[]]));
@@ -426,14 +473,44 @@ test("does not allow another user to process or read document chunks", async () 
   assert.equal(fake.downloads, 0);
 });
 
-test("document deletion removes storage and cascades its chunks", async () => {
+test("document deletion removes storage and cascades its chunks and embeddings", async () => {
   const fake = new FakeSupabase(fixture("Delete me."));
   const client = fake.asClient();
-  await processUserDocument("owner-1", "document-1", client);
+  const processed = await processUserDocument("owner-1", "document-1", client, {
+    embedChunks: mockEmbedChunks,
+  });
+  assert.equal(processed.status, "ready");
   assert.equal(fake.chunks.length, 1);
+  assert.ok(fake.chunks[0].embedding);
 
   await deleteUserDocument("owner-1", "document-1", client);
   assert.equal(fake.storageRemoved, true);
   assert.equal(fake.documents.length, 0);
+  assert.equal(fake.chunks.length, 0);
+});
+
+test("embedding failure cleans up chunks and never marks document as ready", async () => {
+  const fake = new FakeSupabase(fixture("Will fail during embedding."));
+  const failed = await processUserDocument("owner-1", "document-1", fake.asClient(), {
+    embedChunks: async () => {
+      throw new AppError("Gemini embedding rate limit reached.", 429, "GEMINI_RATE_LIMITED");
+    },
+  });
+
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.chunksCount, 0);
+  assert.equal(failed.embeddingsCount, 0);
+  assert.equal(fake.chunks.length, 0);
+  assert.match(failed.processingError ?? "", /rate limit/i);
+});
+
+test("incomplete embedding count fails cleanly without marking ready", async () => {
+  const fake = new FakeSupabase(fixture("Incomplete embedding response."));
+  const failed = await processUserDocument("owner-1", "document-1", fake.asClient(), {
+    embedChunks: async () => [],
+  });
+
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.embeddingsCount, 0);
   assert.equal(fake.chunks.length, 0);
 });

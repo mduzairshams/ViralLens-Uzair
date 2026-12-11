@@ -8,7 +8,7 @@ import type { PdfUploadInput } from "../utils/pdfValidation";
 
 const DOCUMENTS_BUCKET = "user-documents";
 export const DOCUMENT_COLUMNS =
-  "id, filename, mime_type, file_size, status, processing_error, processing_started_at, pages_count, chunks_count, pages_without_text, active_chunk_generation_id, storage_path, created_at, updated_at";
+  "id, filename, mime_type, file_size, status, processing_error, processing_started_at, pages_count, chunks_count, embeddings_count, embedding_model, pages_without_text, active_chunk_generation_id, storage_path, created_at, updated_at";
 
 export interface DocumentRow {
   id: string;
@@ -20,6 +20,8 @@ export interface DocumentRow {
   processing_started_at: string | null;
   pages_count: number | null;
   chunks_count: number;
+  embeddings_count: number;
+  embedding_model: string | null;
   pages_without_text: number[];
   created_at: string;
   updated_at: string;
@@ -38,6 +40,8 @@ export function mapDocument(row: DocumentRow): DocumentMetadata {
     processingStartedAt: row.processing_started_at,
     pagesCount: row.pages_count,
     chunksCount: row.chunks_count,
+    embeddingsCount: row.embeddings_count ?? 0,
+    embeddingModel: row.embedding_model ?? null,
     pagesWithoutText: row.pages_without_text,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
