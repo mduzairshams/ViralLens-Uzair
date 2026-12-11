@@ -35,6 +35,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/shared/empty-state";
+import { MarkdownMessage } from "@/components/chat/markdown-message";
 import { cn } from "@/lib/utils";
 
 function getErrorMessage(error: unknown): string {
@@ -90,10 +91,15 @@ export function ChatWorkspace() {
   // Citation preview state (authenticated chunk viewer, no public storage URLs)
   const [activeCitation, setActiveCitation] =
     React.useState<CitationSource | null>(null);
+  const [activeCitationNumber, setActiveCitationNumber] = React.useState<
+    number | null
+  >(null);
   const [previewChunks, setPreviewChunks] = React.useState<DocumentChunk[]>([]);
   const [isLoadingPreview, setIsLoadingPreview] = React.useState(false);
   const [previewError, setPreviewError] = React.useState<string | null>(null);
 
+  const previewCacheRef = React.useRef<Map<string, DocumentChunk[]>>(new Map());
+  const citedChunkRef = React.useRef<HTMLElement | null>(null);
   const messagesEndRef = React.useRef<HTMLDivElement>(null);
 
   const scrollToBottom = React.useCallback(() => {
@@ -168,25 +174,48 @@ export function ChatWorkspace() {
     }
   };
 
-  const handleOpenCitation = async (citation: CitationSource) => {
-    setActiveCitation(citation);
-    setPreviewError(null);
-    setIsLoadingPreview(true);
-    try {
+  const handleOpenCitation = React.useCallback(
+    async (citation: CitationSource, sourceNumber?: number) => {
+      setActiveCitation(citation);
+      setActiveCitationNumber(sourceNumber ?? null);
+      setPreviewError(null);
+
       const pageOffset = Math.floor(citation.chunkIndex / 10) * 10;
-      const result = await fetchDocumentChunks(
-        citation.documentId,
-        10,
-        pageOffset
-      );
-      setPreviewChunks(result.chunks);
-    } catch (error) {
-      setPreviewChunks([]);
-      setPreviewError(getErrorMessage(error));
-    } finally {
-      setIsLoadingPreview(false);
+      const cacheKey = `${citation.documentId}:${pageOffset}`;
+      const cached = previewCacheRef.current.get(cacheKey);
+      if (cached) {
+        setPreviewChunks(cached);
+        setIsLoadingPreview(false);
+        return;
+      }
+
+      setIsLoadingPreview(true);
+      try {
+        const result = await fetchDocumentChunks(
+          citation.documentId,
+          10,
+          pageOffset
+        );
+        previewCacheRef.current.set(cacheKey, result.chunks);
+        setPreviewChunks(result.chunks);
+      } catch (error) {
+        setPreviewChunks([]);
+        setPreviewError(getErrorMessage(error));
+      } finally {
+        setIsLoadingPreview(false);
+      }
+    },
+    []
+  );
+
+  React.useEffect(() => {
+    if (activeCitation && !isLoadingPreview && citedChunkRef.current) {
+      citedChunkRef.current.scrollIntoView({
+        block: "center",
+        behavior: "smooth",
+      });
     }
-  };
+  }, [activeCitation, isLoadingPreview, previewChunks]);
 
   const handleSendMessage = async () => {
     const trimmed = inputValue.trim();
@@ -465,9 +494,17 @@ export function ChatWorkspace() {
                         : "border border-border bg-background text-foreground"
                     )}
                   >
-                    <p className="whitespace-pre-wrap break-words">
-                      {msg.content}
-                    </p>
+                    {isUser ? (
+                      <p className="whitespace-pre-wrap break-words">
+                        {msg.content}
+                      </p>
+                    ) : (
+                      <MarkdownMessage
+                        content={msg.content}
+                        sources={msg.sources}
+                        onCitationClick={handleOpenCitation}
+                      />
+                    )}
                   </div>
 
                   {!isUser && msg.sources.length > 0 ? (
@@ -480,7 +517,7 @@ export function ChatWorkspace() {
                           <button
                             key={source.chunkId}
                             type="button"
-                            onClick={() => void handleOpenCitation(source)}
+                            onClick={() => void handleOpenCitation(source, idx + 1)}
                             className="flex flex-col items-start rounded-lg border border-border bg-card p-2.5 text-left transition-colors hover:border-primary/40 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <div className="flex w-full items-center justify-between gap-2">
@@ -570,10 +607,17 @@ export function ChatWorkspace() {
           <div className="flex h-full w-full max-w-lg flex-col border-l border-border bg-card shadow-xl">
             <div className="flex items-center justify-between border-b border-border px-5 py-4">
               <div className="min-w-0">
-                <h3 className="truncate text-sm font-semibold text-foreground">
-                  {activeCitation.filename}
-                </h3>
-                <p className="mt-0.5 text-xs text-muted-foreground">
+                <div className="flex items-center gap-2">
+                  {activeCitationNumber ? (
+                    <Badge variant="default" className="shrink-0 text-[10px]">
+                      Source {activeCitationNumber}
+                    </Badge>
+                  ) : null}
+                  <h3 className="truncate text-sm font-semibold text-foreground">
+                    {activeCitation.filename}
+                  </h3>
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">
                   Referenced:{" "}
                   {formatPageRange(
                     activeCitation.pageStart,
@@ -586,7 +630,10 @@ export function ChatWorkspace() {
                 type="button"
                 variant="ghost"
                 size="icon"
-                onClick={() => setActiveCitation(null)}
+                onClick={() => {
+                  setActiveCitation(null);
+                  setActiveCitationNumber(null);
+                }}
                 aria-label="Close source preview"
               >
                 <X className="h-4 w-4" />
@@ -594,6 +641,14 @@ export function ChatWorkspace() {
             </div>
 
             <div className="flex-1 space-y-3 overflow-y-auto p-5">
+              <div className="rounded-lg border border-primary/20 bg-accent/40 p-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">
+                  Cited Supporting Excerpt
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-foreground">
+                  {activeCitation.excerpt}
+                </p>
+              </div>
               {isLoadingPreview ? (
                 <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -612,6 +667,7 @@ export function ChatWorkspace() {
                   return (
                     <article
                       key={chunk.id}
+                      ref={isCited ? citedChunkRef : undefined}
                       className={cn(
                         "rounded-lg border p-3.5 transition-colors",
                         isCited
