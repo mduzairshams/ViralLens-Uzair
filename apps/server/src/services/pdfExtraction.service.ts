@@ -204,12 +204,18 @@ export async function openPdfPageReader(
 
   let document: PDFDocumentProxy;
 
-  try {
-    document = await loadingTask.promise;
-  } catch (error) {
-    await loadingTask.destroy();
-    throw mapExtractionError(error);
-  }
+ try {
+  document = await loadingTask.promise;
+} catch (error) {
+  console.error("[Insighter] PDF.js loading error:", {
+    name: error instanceof Error ? error.name : "UnknownError",
+    message: error instanceof Error ? error.message : String(error),
+    stack: error instanceof Error ? error.stack : undefined,
+    cause: error instanceof Error ? error.cause : undefined,
+  });
+
+  throw mapExtractionError(error);
+}
 
   async function* readPages(): AsyncGenerator<ExtractedPdfPage> {
     for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
