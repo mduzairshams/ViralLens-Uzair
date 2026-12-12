@@ -1,8 +1,13 @@
 
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
 import type {
   PDFDocumentProxy,
   PDFPageProxy,
 } from "pdfjs-dist/types/src/pdf.js";
+
 import {
   DOMMatrix,
   ImageData,
@@ -42,12 +47,14 @@ function mapExtractionError(error: unknown): PdfExtractionError {
   if (error instanceof PdfExtractionError) {
     return error;
   }
+
   if (error instanceof Error && error.name === "PasswordException") {
     return new PdfExtractionError(
       "PDF_PASSWORD_PROTECTED",
       "This PDF is password-protected. Remove its password and upload it again."
     );
   }
+
   return new PdfExtractionError(
     "PDF_INVALID",
     "This PDF could not be read. It may be damaged or malformed."
@@ -81,6 +88,7 @@ function getPositionedText(items: readonly unknown[]): PositionedText[] {
     }
 
     const text = normalizeTextItem(item.str);
+
     if (text) {
       positioned.push({
         text,
@@ -96,24 +104,36 @@ function getPositionedText(items: readonly unknown[]): PositionedText[] {
     if (left.y !== right.y) {
       return right.y - left.y;
     }
+
     return left.x - right.x;
   });
 }
 
 function formatPageText(items: readonly unknown[]): string {
   const positioned = getPositionedText(items);
-  const lines: Array<{ y: number; height: number; items: PositionedText[] }> =
-    [];
+
+  const lines: Array<{
+    y: number;
+    height: number;
+    items: PositionedText[];
+  }> = [];
 
   for (const item of positioned) {
     const currentLine = lines[lines.length - 1];
-    const baselineTolerance = Math.max(2, Math.min(item.height, 12) * 0.3);
+    const baselineTolerance = Math.max(
+      2,
+      Math.min(item.height, 12) * 0.3
+    );
 
     if (
       !currentLine ||
       Math.abs(currentLine.y - item.y) > baselineTolerance
     ) {
-      lines.push({ y: item.y, height: item.height, items: [item] });
+      lines.push({
+        y: item.y,
+        height: item.height,
+        items: [item],
+      });
     } else {
       currentLine.items.push(item);
       currentLine.height = Math.max(currentLine.height, item.height);
@@ -135,16 +155,20 @@ function formatPageText(items: readonly unknown[]): string {
   return lines
     .map((line) => {
       line.items.sort((left, right) => left.x - right.x);
+
       let output = "";
       let previousItem: PositionedText | null = null;
 
       for (const item of line.items) {
         if (previousItem) {
-          const gap = item.x - (previousItem.x + previousItem.width);
+          const gap =
+            item.x - (previousItem.x + previousItem.width);
 
           if (gap > Math.max(10, previousItem.height * 1.5)) {
             output += "\t";
-          } else if (gap > Math.max(1.5, previousItem.height * 0.12)) {
+          } else if (
+            gap > Math.max(1.5, previousItem.height * 0.12)
+          ) {
             output += " ";
           }
         }
@@ -159,7 +183,9 @@ function formatPageText(items: readonly unknown[]): string {
         )
         .trim();
 
-      const gap = previousY === null ? 0 : previousY - line.y;
+      const gap =
+        previousY === null ? 0 : previousY - line.y;
+
       previousY = line.y;
 
       return {
@@ -172,6 +198,7 @@ function formatPageText(items: readonly unknown[]): string {
       if (index === 0) {
         return line.text;
       }
+
       return `${text}${line.separator}${line.text}`;
     }, "");
 }
@@ -186,17 +213,49 @@ export async function openPdfPageReader(
   buffer: Buffer
 ): Promise<PdfPageReader> {
   // Register Node.js canvas APIs before loading PDF.js.
-    const globals = globalThis as unknown as Record<string, unknown>;
+  const globals = globalThis as unknown as Record<string, unknown>;
 
   globals.DOMMatrix ??= DOMMatrix;
   globals.ImageData ??= ImageData;
   globals.Path2D ??= Path2D;
 
-  // Keep PDF.js dynamically imported after polyfill registration.
-  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  // Load PDF.js only after registering the required polyfills.
+  const { getDocument, GlobalWorkerOptions } = await import(
+    "pdfjs-dist/legacy/build/pdf.mjs"
+  );
+
+  // Resolve the worker from the compiled server directory.
+  const workerCandidates = [
+  path.resolve(__dirname, "../pdf.worker.mjs"),
+  path.resolve(__dirname, "../../dist/pdf.worker.mjs"),
+];
+
+const workerPath = workerCandidates.find((candidate) =>
+  fs.existsSync(candidate)
+);
+
+if (!workerPath) {
+  throw new Error(
+    `PDF.js worker file not found. Checked: ${workerCandidates.join(", ")}`
+  );
+}
+
+GlobalWorkerOptions.workerSrc = pathToFileURL(workerPath).href;
+
+  if (!fs.existsSync(workerPath)) {
+    throw new Error(
+      `PDF.js worker file not found: ${workerPath}`
+    );
+  }
+
+  GlobalWorkerOptions.workerSrc = pathToFileURL(workerPath).href;
 
   const loadingTask = getDocument({
-    data: new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength),
+    data: new Uint8Array(
+      buffer.buffer,
+      buffer.byteOffset,
+      buffer.byteLength
+    ),
     isEvalSupported: false,
     useSystemFonts: true,
     verbosity: 0,
@@ -204,21 +263,25 @@ export async function openPdfPageReader(
 
   let document: PDFDocumentProxy;
 
- try {
-  document = await loadingTask.promise;
-} catch (error) {
-  console.error("[Insighter] PDF.js loading error:", {
-    name: error instanceof Error ? error.name : "UnknownError",
-    message: error instanceof Error ? error.message : String(error),
-    stack: error instanceof Error ? error.stack : undefined,
-    cause: error instanceof Error ? error.cause : undefined,
-  });
+  try {
+    document = await loadingTask.promise;
+  } catch (error) {
+    console.error("[Insighter] PDF.js loading error:", {
+      name: error instanceof Error ? error.name : "UnknownError",
+      message: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+      cause: error instanceof Error ? error.cause : undefined,
+    });
 
-  throw mapExtractionError(error);
-}
+    throw mapExtractionError(error);
+  }
 
   async function* readPages(): AsyncGenerator<ExtractedPdfPage> {
-    for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
+    for (
+      let pageNumber = 1;
+      pageNumber <= document.numPages;
+      pageNumber += 1
+    ) {
       let page: PDFPageProxy | undefined;
       let text: string;
 
@@ -232,7 +295,11 @@ export async function openPdfPageReader(
         page?.cleanup();
       }
 
-      yield { pageNumber, pageCount: document.numPages, text };
+      yield {
+        pageNumber,
+        pageCount: document.numPages,
+        text,
+      };
     }
   }
 
