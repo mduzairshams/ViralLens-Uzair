@@ -1,210 +1,175 @@
 # Insighter
 
-Insighter is an AI-powered document intelligence platform built from scratch using a TypeScript monorepo architecture. Users can securely manage private PDF documents; later phases will add indexing and question answering grounded in those documents using Retrieval-Augmented Generation (RAG).
+**An AI-powered document intelligence platform.**
+
+Insighter is a secure PDF document management and processing platform built with a TypeScript monorepo architecture. Users can upload, manage, and process private PDF documents, extract page-aware text, and organize content into configurable chunks.
+
+The current implementation establishes the foundation for future document-grounded AI interactions using Retrieval-Augmented Generation (RAG).
+
+**Live App:** [https://insighter-three.vercel.app/](https://insighter-three.vercel.app/)
+**Repository:** [https://github.com/mduzairshams/ViralLens-Uzair](https://github.com/mduzairshams/ViralLens-Uzair)
 
 ---
 
-## Technology Stack
+## Features
 
-### Frontend (`apps/web`)
-- **Next.js** (App Router)
-- **TypeScript** (strict mode)
-- **Tailwind CSS**
-- **shadcn/ui**-style component primitives
-- **Lucide React**
-- **Supabase SSR & JS Client** (`@supabase/ssr`, `@supabase/supabase-js`)
+- User authentication, password recovery, and protected routes.
+- Private PDF uploads and user-scoped document management.
+- PDF validation and configurable file size limits.
+- Page-aware text extraction using PDF.js.
+- Configurable text chunking with overlap.
+- Processing status tracking and retry support.
+- Extracted-text preview with page references.
+- Supabase Row Level Security (RLS) and private Storage.
+- Generation-aware chunk persistence to prevent incomplete results from being published.
 
-### Backend (`apps/server`)
-- **Node.js**
-- **Express.js**
-- **TypeScript** (strict mode)
-- **REST API architecture**
-- **Supabase Admin Client** (`@supabase/supabase-js`)
+## Tech Stack
 
-### Shared (`packages/shared`)
-- Shared TypeScript interfaces for API contracts, including health, authentication, and document management
+| Layer            | Technologies                             |
+| ---------------- | ---------------------------------------- |
+| Frontend         | Next.js, React, TypeScript, Tailwind CSS |
+| Backend          | Node.js, Express.js, TypeScript          |
+| Database         | Supabase PostgreSQL                      |
+| Authentication   | Supabase Auth, Supabase SSR              |
+| Storage          | Supabase Storage                         |
+| PDF Processing   | PDF.js, @napi-rs/canvas                  |
+| Shared Contracts | TypeScript, npm Workspaces               |
+| Deployment       | Vercel and configured backend hosting    |
 
-### Database & Auth
-- **Supabase PostgreSQL** & **Supabase Auth**
-- **pgvector** extension enabled for future RAG phases
-
-### Storage & AI
-- **Phase 2:** Private Supabase Storage PDF uploads and user-scoped document management
-- **Future phases:** PDF text extraction, chunking
-- **AI & RAG:** Embeddings generation, `pgvector` similarity search, Google Gemini API (`@google/genai`), conversation management
-
----
-
-## Repository Structure
+## Architecture
 
 ```text
-virallens/
+Insighter/
 ├── apps/
-│   ├── web/                    # Next.js frontend (port 3000)
-│   │   ├── app/                # App Router pages (/, /documents, /chat, /settings, /login, /signup, /forgot-password, /reset-password, /auth/callback)
-│   │   ├── components/         # UI, auth, layout, providers, and dashboard components
-│   │   ├── hooks/              # Custom React hooks
-│   │   ├── lib/                # API client, Supabase browser/server helpers, utilities
-│   │   ├── middleware.ts       # Next.js SSR auth session refresh & route protection
-│   │   └── types/              # Frontend TypeScript definitions
-│   └── server/                 # Express REST API (port 5000)
-│       └── src/
-│           ├── config/         # Environment validation & Supabase admin client
-│           ├── controllers/    # HTTP request handlers (health, auth, documents)
-│           ├── middleware/     # Request logging, requireAuth JWT guard, 404, error handling
-│           ├── routes/         # Modular API routers (/api/health, /api/auth/me, /api/documents)
-│           ├── services/       # Auth, document storage and API business logic
-│           ├── utils/          # Custom error classes & helpers
-│           └── types/          # Express type augmentations (req.user)
+│   ├── web/          # Next.js frontend
+│   └── server/       # Express REST API
 ├── packages/
-│   └── shared/                 # Shared TypeScript types (@virallens/shared)
-│       └── src/
+│   └── shared/       # Shared TypeScript contracts
 ├── supabase/
-│   └── migrations/             # Version-controlled SQL migrations
-├── docs/                       # Architecture and phase documentation
-├── package.json                # npm workspaces & root scripts
-├── .env.example                # Root environment template
+│   └── migrations/   # Database migrations
+├── docs/
+├── package.json
 └── README.md
 ```
 
----
+The frontend handles authentication, UI, and document interactions. The Express backend handles API requests, token verification, storage operations, and PDF processing. Shared contracts maintain consistency between both applications.
 
-## Prerequisites
+## How It Works
 
-- **Node.js** `>= 20.16.0`
-- **npm** `>= 10.0.0`
-- A **Supabase** project (for authentication and PostgreSQL)
+1. **Authentication:** Supabase Auth manages user registration, login, and sessions.
+2. **Upload:** Users upload PDFs through the frontend. The backend validates files and stores them in a private Supabase bucket.
+3. **Processing:** PDF.js extracts text page by page while retaining page references and approximate layout.
+4. **Chunking:** Extracted text is divided into configurable chunks with overlap.
+5. **Persistence:** Chunks are saved under a new processing generation and published only after successful completion.
+6. **Preview:** Users can inspect extracted text and processing status.
 
----
+## Running Locally
 
-## Installation
+### Prerequisites
 
-Install all workspace dependencies from the repository root:
+- Node.js >= 20.16.0
+- npm >= 10.0.0
+- A Supabase project.
+
+### 1. Clone and install
 
 ```bash
+git clone https://github.com/mduzairshams/ViralLens-Uzair.git
+cd ViralLens-Uzair
 npm install
 ```
 
+### 2. Configure environment variables
+
+Create the following files using the provided templates:
+
+- `apps/server/.env`
+- `apps/web/.env.local`
+
+Configure the Supabase URL, backend service role key, frontend anon key, API URL, and other required settings.
+
+See `.env.example` and the workspace-specific environment templates for the complete variable list.
+
+**Security:** Never commit environment files or expose the Supabase service role key to the frontend.
+
+### 3. Configure Supabase
+
+- Set the local site URL to `http://localhost:3000`.
+- Add `http://localhost:3000/auth/callback` as an allowed redirect URL.
+- Apply the SQL migrations in `supabase/migrations/` in order.
+
+If Phase 1 and Phase 2 are already applied, apply only the Phase 3 migration. Migrations are applied manually; the application does not execute them automatically.
+
+### 4. Start the application
+
+Run from the repository root:
+
+```bash
+npm run dev
+```
+
+- Frontend: [http://localhost:3000](http://localhost:3000)
+- Backend: [http://localhost:5000](http://localhost:5000)
+
+### Other Commands
+
+```bash
+npm run build
+npm run typecheck
+npm run lint
+```
+
+## Engineering Decisions & Trade-offs
+
+**TypeScript Monorepo:** Separate frontend, backend, and shared packages provide clear boundaries and consistent API contracts. The trade-off is additional workspace configuration.
+
+**Supabase:** Provides authentication, PostgreSQL, RLS, and private storage without maintaining separate infrastructure. The trade-off is platform dependency and configuration requirements.
+
+**Backend Token Verification:** Every protected API request is verified against Supabase Auth rather than trusting frontend authentication state.
+
+**Page-Aware Extraction:** Preserving page boundaries and approximate layout helps users inspect extracted content and supports future source-grounded answers. Complex table reconstruction remains best-effort.
+
+**Generation-Aware Processing:** New chunks are published only after successful persistence, preventing incomplete or stale processing results from becoming visible.
+
+**Synchronous Processing:** Keeps the current architecture simple, but long-running documents may increase request duration. Background processing will be needed as usage grows.
+
+## What We Chose Not to Build
+
+The current implementation focuses on secure document management and reliable PDF processing.
+
+- **OCR:** Not included because the current pipeline processes selectable PDF text only.
+- **Embeddings and Vector Search:** Deferred until document extraction and chunking are established.
+- **RAG Chat and Gemini Integration:** Planned for future phases; the complete document-grounded question-answering workflow is not implemented.
+- **Background Job Queue:** Deferred to avoid introducing operational complexity before it is needed.
+- **Semantic Table Reconstruction:** Not guaranteed because PDF coordinates do not consistently represent table structures.
+
+## Risks & Limitations
+
+- Scanned PDFs require OCR, which is not currently supported.
+- Complex layouts and tables may produce imperfect extracted text.
+- Synchronous processing may become a bottleneck with larger documents or higher usage.
+- Database and Storage cleanup require careful handling to avoid orphaned files.
+- Phase 3 functionality depends on manually applying the database migration.
+- Future RAG responses will depend on extraction quality and retrieval relevance; source references and answer evaluation will be important for reliability.
+
+## Testing
+
+Automated tests cover PDF extraction using generated PDF fixtures and unit-level chunking behavior.
+
+Integration testing against a configured Supabase project is required for authentication, RLS, Storage, processing, and chunk persistence.
+
+For manual verification, sign in, upload a selectable-text PDF, process it, inspect the extracted-text preview, and test scanned or malformed PDFs and retry behavior.
+
+## AI-Assisted Development
+
+AI tools were used to assist with implementation, debugging, and technical problem-solving. Generated suggestions were reviewed against the actual code and verified through builds, type checks, and testing.
+
+See `AI_USAGE.md` and the applicable AI instruction files for development prompts, workflow, and an example of an incorrect AI suggestion that was identified and corrected.
+
+## Demo
+
+**Live Application:** [https://insighter-three.vercel.app/](https://insighter-three.vercel.app/)
+
 ---
 
-## Supabase Project Setup & Environment Configuration
-
-1. Create a new project in [Supabase](https://supabase.com/dashboard).
-2. In **Authentication -> URL Configuration**, add:
-   - **Site URL:** `http://localhost:3000`
-   - **Redirect URLs:** `http://localhost:3000/auth/callback`
-3. Copy the environment templates to local `.env` files:
-
-   **Backend (`apps/server/.env`):**
-   ```bash
-   cp apps/server/.env.example apps/server/.env
-   ```
-   Set:
-   - `PORT=5000`
-   - `NODE_ENV=development`
-   - `CORS_ORIGIN=http://localhost:3000`
-   - `SUPABASE_URL=https://your-project-ref.supabase.co`
-   - `SUPABASE_SERVICE_ROLE_KEY=your-supabase-service-role-key`
-   - `DOCUMENT_MAX_FILE_SIZE_MB=20` (optional; defaults to 20 MB, maximum 200 MB)
-   - `DOCUMENT_CHUNK_SIZE=1200` (optional; default maximum chunk size in characters)
-   - `DOCUMENT_CHUNK_OVERLAP=120` (optional; default overlap in characters, must be smaller than the chunk size)
-
-   **Frontend (`apps/web/.env.local`):**
-   ```bash
-   cp apps/web/.env.example apps/web/.env.local
-   ```
-   Set:
-   - `NEXT_PUBLIC_API_URL=http://localhost:5000/api`
-   - `NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co`
-   - `NEXT_PUBLIC_SUPABASE_ANON_KEY=your-supabase-anon-key`
-
-> **Security Note:** Never commit `.env` or `.env.local` files. `SUPABASE_SERVICE_ROLE_KEY` must remain strictly on the backend and never be prefixed with `NEXT_PUBLIC_`.
-
----
-
-## Applying Database Migrations
-
-Apply the SQL migrations in order:
-
-- **Option A — Supabase CLI:**
-  ```bash
-  supabase link --project-ref <your-project-ref>
-  supabase db push
-  ```
-- **Option B — Supabase Dashboard SQL Editor:**
-  Run `supabase/migrations/20261211000001_phase1_profiles_and_extensions.sql`, `supabase/migrations/20261211000002_phase2_documents_and_storage.sql`, then `supabase/migrations/20261211000003_phase3_document_processing.sql`.
-
-For a project where Phase 1 and Phase 2 are already applied, run only `supabase/migrations/20261211000003_phase3_document_processing.sql` in the Supabase Dashboard SQL Editor. Do not rerun the previous migrations. The Phase 3 migration is committed as a file but is not executed by the application or build.
-
-The migrations:
-- Enables `pgcrypto` and `vector` (`pgvector`) extensions.
-- Creates `public.profiles` linked 1:1 to `auth.users(id)` (`ON DELETE CASCADE`).
-- Adds `handle_new_user()` trigger to automatically provision a profile on signup.
-- Adds `handle_updated_at()` trigger to maintain `updated_at`.
-- Enables Row Level Security (RLS) so authenticated users can only `SELECT` and `UPDATE` their own profile (`auth.uid() = id`).
-- Creates `public.documents` with owner-scoped RLS, indexes, lifecycle status checks, and cascading user ownership.
-- Creates the private `user-documents` Storage bucket, restricted to PDFs and 20 MB by default, with user-folder-scoped policies.
-- Adds the `processing` and `processed` document states, the owner-scoped `document_chunks` table, generation-aware chunk storage, and RLS.
-
-The backend enforces `DOCUMENT_MAX_FILE_SIZE_MB` (default 20 MB, maximum 200 MB). If raising it above 20 MB, also raise the bucket `file_size_limit` in the Phase 2 migration/project configuration. The browser reads the configured limit from the authenticated documents-list response.
-
----
-
-## Authentication & Security Architecture
-
-- **Frontend Auth (`apps/web`):**
-  - Uses `@supabase/ssr` with the public anon key for Sign up (`/signup`), Login (`/login`), Forgot password (`/forgot-password`), Password reset (`/reset-password`), and PKCE code exchange (`/auth/callback`).
-  - `apps/web/middleware.ts` refreshes session cookies on every request, redirects unauthenticated users away from protected routes (`/`, `/documents`, `/chat`, `/settings`) to `/login`, and redirects authenticated users away from `/login` and `/signup`.
-  - `apps/web/lib/api.ts` provides `authenticatedApiRequest()`, which attaches the current Supabase `Bearer` access token to backend requests.
-- **Backend Auth (`apps/server`):**
-  - `validateEnv()` verifies `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` at startup without printing secret values.
-  - `requireAuth` middleware extracts the `Bearer` token from `Authorization`, validates it server-side via `supabase.auth.getUser(token)`, and attaches `req.user`.
-  - `GET /api/auth/me` returns the authenticated user's profile from `public.profiles` using `req.user.id` (never trusting client-supplied user IDs).
-  - `GET /api/health` remains public.
-  - Request logging omits query strings and never logs `Authorization` headers or tokens.
-
----
-
-## Development Commands
-
-Run all commands from the repository root:
-
-| Command | Description |
-| :--- | :--- |
-| `npm run dev` | Starts both `apps/server` (port `5000`) and `apps/web` (port `3000`) concurrently |
-| `npm run build` | Builds `@virallens/shared`, `apps/server`, and `apps/web` |
-| `npm run lint` | Runs linting/checks across all workspaces |
-| `npm run typecheck` | Runs TypeScript `tsc --noEmit` across all workspaces |
-
----
-
-## Current Implementation Status (Phase 3)
-
-**Implemented:**
-- Monorepo with `apps/web`, `apps/server`, and `packages/shared`
-- Version-controlled Supabase SQL migration for `pgcrypto`, `vector`, `profiles`, triggers, and strict RLS
-- Full authentication UI (`/signup`, `/login`, `/forgot-password`, `/reset-password`, `/auth/callback`, logout)
-- Next.js SSR middleware route protection and session refresh
-- Express `requireAuth` Bearer JWT verification and protected `GET /api/auth/me` endpoint
-- Public `GET /api/health` endpoint
-- Private PDF upload, list, detail, and delete endpoints under `/api/documents`
-- User-scoped storage paths and document metadata RLS
-- PDF extension, MIME type, signature, empty-file, and size validation
-- My Documents upload, progress, listing, refresh, and confirmed deletion UI
-- Page-aware PDF text extraction, table-layout-aware text preservation, configurable chunking, and authenticated processing/retry APIs
-- Extracted-text preview with page references and clear scanned-page/password/corrupt-PDF errors
-
-**Not Yet Implemented (Future Phases):**
-- Embedding generation and `pgvector` similarity search
-- Google Gemini API integration, RAG chat, and conversation management
-
-**Processing and extraction notes:**
-- Apply the Phase 3 migration manually in the Supabase SQL Editor after Phase 1 and Phase 2. This implementation does not execute migrations or verify the new schema against the live Supabase project.
-- Authenticated `POST /api/documents/:id/process`, `GET /api/documents/:id/status`, and paginated `GET /api/documents/:id/chunks` endpoints are mounted under the existing authenticated documents router.
-- The backend reads each page in order, preserves page boundaries and approximate row/column spacing using positioned PDF text items, and writes chunk batches under a new generation. A generation becomes visible only after all of its chunks are saved; failures leave it unpublished and retryable.
-- Processing is synchronous and uses a database status claim to prevent duplicate work. A claim older than 30 minutes can be retried; generation IDs prevent a late stale request from publishing over the retry.
-- PDF text extraction cannot perform OCR. Pages without selectable text are listed in document metadata; PDFs with no selectable text fail with a scanned/image-only explanation.
-- Table row/cell reconstruction is best-effort because PDF text coordinates do not reliably encode semantic tables, especially for merged or multi-page cells. The preview retains line breaks and uses tabs for sufficiently separated columns; verify critical numeric tables against the source PDF.
-- Automated tests use valid generated PDF fixtures and unit-level chunking checks. Authenticated processing, RLS, storage downloads, and chunk persistence require applying the migration and testing with a real Supabase account.
-- To manually test: apply the Phase 3 migration, start the app with `npm run dev`, sign in using a real account, upload a selectable-text PDF from **My Documents**, wait for the real processing response, inspect the processed/page/chunk status, then open **View extracted text**. Try a scanned/image-only or malformed PDF to confirm the visible failure, and use **Retry processing** on a failed document.
-- Deleting a document through the API removes its Storage object before its database record. If the record deletion fails, the API reports the partial failure and keeps the metadata for retry. Deleting an auth user cascades database rows but does not remove Storage objects; account deletion requires a separate cleanup workflow.
+**Developed as part of the ViralLens company assignment.**
