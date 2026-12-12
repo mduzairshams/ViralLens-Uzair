@@ -10,13 +10,10 @@ export const metadata: Metadata = {
 
 export default function ChatPage() {
   return (
-    <AppShell
-      title="Chat"
-      subtitle="Ask questions grounded in your uploaded documents"
-    >
+    <AppShell fullWidth>
       <React.Suspense
         fallback={
-          <div className="flex items-center justify-center rounded-md border border-border bg-card py-16">
+          <div className="flex items-center justify-center rounded-md border border-border bg-card py-20">
             <GeometricLoader label="Loading research workspace..." />
           </div>
         }

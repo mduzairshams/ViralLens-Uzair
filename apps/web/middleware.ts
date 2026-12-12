@@ -4,6 +4,7 @@ import { getSupabasePublicConfig } from "@/lib/supabase/env";
 
 const AUTH_GUEST_ONLY_ROUTES = ["/login", "/signup"];
 const PUBLIC_ROUTES = [
+  "/",
   "/login",
   "/signup",
   "/forgot-password",
@@ -12,8 +13,8 @@ const PUBLIC_ROUTES = [
 ];
 
 function isPublicRoute(pathname: string): boolean {
-  return PUBLIC_ROUTES.some(
-    (route) => pathname === route || pathname.startsWith(`${route}/`)
+  return PUBLIC_ROUTES.some((route) =>
+    route === "/" ? pathname === "/" : pathname === route || pathname.startsWith(`${route}/`)
   );
 }
 

@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowRight,
   ArrowUpRight,
   FileText,
   FileUp,
@@ -14,14 +15,18 @@ import {
 import type { ConversationSummary, DocumentMetadata } from "@virallens/shared";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared/empty-state";
-import { useHealthCheck } from "@/hooks/use-health-check";
 import {
   ApiClientError,
   fetchConversations,
   fetchDocuments,
-  getApiBaseUrl,
 } from "@/lib/api";
 import { BRAND } from "@/lib/brand";
+
+const QUICK_START_PROMPTS = [
+  "Summarize the main findings across my uploaded documents.",
+  "What key dates, milestones, or metrics are mentioned?",
+  "List any risks, limitations, or open questions noted in the files.",
+] as const;
 
 function formatFileSize(fileSize: number): string {
   if (fileSize < 1024 * 1024) {
@@ -51,7 +56,6 @@ function getStatusText(status: DocumentMetadata["status"]): string {
 
 export function DashboardOverview() {
   const router = useRouter();
-  const { status, data, error, refresh } = useHealthCheck();
   const [documents, setDocuments] = React.useState<DocumentMetadata[]>([]);
   const [conversations, setConversations] = React.useState<ConversationSummary[]>(
     []
@@ -99,26 +103,23 @@ export function DashboardOverview() {
   ).length;
 
   return (
-    <div className="space-y-8">
-      {/* Editorial workspace header */}
+    <div className="space-y-10">
+      {/* Editorial Welcome Header */}
       <section className="flex flex-col justify-between gap-6 border-b border-border pb-8 sm:flex-row sm:items-end">
         <div className="max-w-2xl space-y-2.5">
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
             {BRAND.name} · {BRAND.tagline}
           </p>
-          <h2 className="font-serif text-3xl tracking-tight text-foreground sm:text-4xl">
+          <h1 className="insighter-fade-up font-serif text-3xl tracking-tight text-foreground sm:text-4xl">
             Your research workspace
-          </h2>
-          <p className="text-sm leading-relaxed text-muted-foreground">
+          </h1>
+          <p className="insighter-fade-up-delay text-sm leading-relaxed text-muted-foreground">
             {BRAND.description}
           </p>
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-          <Button
-            type="button"
-            onClick={() => router.push("/documents")}
-          >
+          <Button type="button" onClick={() => router.push("/documents")}>
             <Upload className="h-4 w-4" />
             <span>Upload Document</span>
           </Button>
@@ -133,7 +134,7 @@ export function DashboardOverview() {
         </div>
       </section>
 
-      {/* Inline workspace summary strip */}
+      {/* Inline Workspace Summary */}
       <section
         aria-label="Workspace summary"
         className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-border pb-4 text-xs text-muted-foreground"
@@ -169,14 +170,81 @@ export function DashboardOverview() {
         </div>
       ) : null}
 
-      {/* Two-column editorial index: Recent Documents & Recent Conversations */}
+      {/* Onboarding / Quick-Start Section */}
+      {!isLoading && readyCount === 0 ? (
+        <section
+          aria-label="Getting started"
+          className="rounded-md border border-border bg-card p-6"
+        >
+          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+            Getting Started
+          </p>
+          <div className="mt-4 grid gap-6 md:grid-cols-3">
+            <div className="space-y-1">
+              <span className="font-mono text-xs text-muted-foreground">
+                01
+              </span>
+              <h2 className="text-sm font-semibold text-foreground">
+                Upload a PDF
+              </h2>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Add a PDF to your private archive in Documents.
+              </p>
+            </div>
+            <div className="space-y-1">
+              <span className="font-mono text-xs text-muted-foreground">
+                02
+              </span>
+              <h2 className="text-sm font-semibold text-foreground">
+                Extract &amp; Index
+              </h2>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Insighter preserves page numbers and builds vector embeddings.
+              </p>
+            </div>
+            <div className="space-y-1">
+              <span className="font-mono text-xs text-muted-foreground">
+                03
+              </span>
+              <h2 className="text-sm font-semibold text-foreground">
+                Ask Grounded Questions
+              </h2>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Open Chat to ask questions and inspect clickable page citations.
+              </p>
+            </div>
+          </div>
+        </section>
+      ) : !isLoading && readyCount > 0 ? (
+        <section aria-label="Quick start questions" className="space-y-3">
+          <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+            Quick Start Prompts
+          </h2>
+          <div className="grid gap-3 md:grid-cols-3">
+            {QUICK_START_PROMPTS.map((prompt) => (
+              <Link
+                key={prompt}
+                href={`/chat?prompt=${encodeURIComponent(prompt)}`}
+                className="group flex items-start justify-between gap-3 rounded-md border border-border bg-card p-4 text-left transition-colors hover:border-[#111111]/40"
+              >
+                <span className="text-xs leading-relaxed text-foreground">
+                  {prompt}
+                </span>
+                <ArrowRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {/* Two-Column Editorial Index */}
       <div className="grid gap-8 lg:grid-cols-2">
         {/* Recent Documents */}
         <section className="space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+            <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
               Recent Documents
-            </h3>
+            </h2>
             <Link
               href="/documents"
               className="inline-flex items-center gap-1 text-xs font-medium text-foreground hover:underline"
@@ -249,9 +317,9 @@ export function DashboardOverview() {
         {/* Recent Conversations */}
         <section className="space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+            <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
               Recent Conversations
-            </h3>
+            </h2>
             <Link
               href="/chat"
               className="inline-flex items-center gap-1 text-xs font-medium text-foreground hover:underline"
@@ -311,39 +379,6 @@ export function DashboardOverview() {
           )}
         </section>
       </div>
-
-      {/* Compact system connectivity footer */}
-      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 text-xs text-muted-foreground">
-        <div className="flex items-center gap-2">
-          <span
-            className={
-              status === "connected"
-                ? "h-1.5 w-1.5 rounded-full bg-[#111111]"
-                : "h-1.5 w-1.5 rounded-full border border-[#111111]"
-            }
-          />
-          <span>
-            Backend API:{" "}
-            <strong className="font-medium text-foreground">
-              {status === "connected"
-                ? data?.message || "Running"
-                : status === "checking"
-                  ? "Checking..."
-                  : error || "Offline"}
-            </strong>
-          </span>
-          <span className="hidden font-mono text-[11px] sm:inline">
-            ({getApiBaseUrl()}/health)
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={() => void refresh()}
-          className="text-xs font-medium text-foreground underline underline-offset-4 hover:text-muted-foreground"
-        >
-          Recheck connection
-        </button>
-      </footer>
     </div>
   );
 }

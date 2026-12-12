@@ -34,6 +34,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { cn } from "@/lib/utils";
 
 type StatusFilter = "all" | "ready" | "in_progress" | "failed";
+type SortOrder = "newest" | "oldest" | "name_asc";
 
 function getErrorMessage(error: unknown): string {
   if (error instanceof ApiClientError) {
@@ -129,9 +130,10 @@ export function DocumentsManager() {
     null
   );
 
-  // Archive search & filter
+  // Archive search, filter & sort
   const [searchQuery, setSearchQuery] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("all");
+  const [sortOrder, setSortOrder] = React.useState<SortOrder>("newest");
 
   const loadDocuments = React.useCallback(async () => {
     setIsLoading(true);
@@ -322,7 +324,7 @@ export function DocumentsManager() {
 
   const filteredDocuments = React.useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return documents.filter((doc) => {
+    const filtered = documents.filter((doc) => {
       if (q && !doc.filename.toLowerCase().includes(q)) {
         return false;
       }
@@ -341,7 +343,16 @@ export function DocumentsManager() {
       }
       return true;
     });
-  }, [documents, searchQuery, statusFilter]);
+
+    return [...filtered].sort((a, b) => {
+      if (sortOrder === "name_asc") {
+        return a.filename.localeCompare(b.filename);
+      }
+      const dateA = new Date(a.createdAt).getTime();
+      const dateB = new Date(b.createdAt).getTime();
+      return sortOrder === "oldest" ? dateA - dateB : dateB - dateA;
+    });
+  }, [documents, searchQuery, statusFilter, sortOrder]);
 
   return (
     <div className="space-y-8">
@@ -537,6 +548,17 @@ export function DocumentsManager() {
                 </button>
               ))}
             </div>
+
+            <select
+              aria-label="Sort documents"
+              value={sortOrder}
+              onChange={(e) => setSortOrder(e.target.value as SortOrder)}
+              className="h-8 rounded-md border border-input bg-card px-2.5 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+              <option value="name_asc">Name (A–Z)</option>
+            </select>
           </div>
         </div>
 

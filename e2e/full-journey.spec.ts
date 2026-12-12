@@ -40,17 +40,24 @@ test.describe("ViralLens Full End-to-End User Journey", () => {
     await supabase.auth.admin.deleteUser(testUserId);
   });
 
-  test("unauthenticated users are redirected from protected routes and API rejects unauthorized calls", async ({
+  test("public landing page renders at /, protected routes redirect to /login, and API rejects unauthorized calls", async ({
     page,
     request,
   }) => {
     await page.goto("/");
-    await expect(page).toHaveURL(/\/login/);
+    await expect(
+      page.getByRole("heading", {
+        name: "Your documents hold answers. Find them.",
+      })
+    ).toBeVisible();
 
     await page.goto("/documents");
     await expect(page).toHaveURL(/\/login/);
 
     await page.goto("/chat");
+    await expect(page).toHaveURL(/\/login/);
+
+    await page.goto("/settings");
     await expect(page).toHaveURL(/\/login/);
 
     const meRes = await request.get("http://localhost:5000/api/auth/me");
@@ -151,6 +158,7 @@ test.describe("ViralLens Full End-to-End User Journey", () => {
     });
 
     await page.reload();
+    await page.getByRole("button", { name: /History/i }).click();
     await expect(
       page.getByRole("button", { name: /Delete conversation/i }).first()
     ).toBeVisible();
@@ -163,8 +171,16 @@ test.describe("ViralLens Full End-to-End User Journey", () => {
     await expect(
       page.getByText("No conversations yet. Ask a question to start one.")
     ).toBeVisible();
+    await page.getByRole("button", { name: "Close conversation history" }).click();
 
-    // 8. Delete document
+    // 8. Check Settings System Connection Status
+    await page.goto("/settings");
+    await expect(
+      page.getByRole("heading", { name: "System Connection Status" })
+    ).toBeVisible();
+    await expect(page.getByText(/Connected · ViralLens API is running/i)).toBeVisible();
+
+    // 9. Delete document
     await page.goto("/documents");
     page.once("dialog", (dialog) => dialog.accept());
     await page
@@ -172,8 +188,9 @@ test.describe("ViralLens Full End-to-End User Journey", () => {
       .click();
     await expect(page.getByText("No documents yet")).toBeVisible();
 
-    // 9. Logout
-    await page.getByRole("button", { name: /sign out/i }).click();
+    // 10. Logout via Account menu
+    await page.getByRole("button", { name: "Account menu" }).click();
+    await page.getByRole("menuitem", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/\/login/);
   });
 });
