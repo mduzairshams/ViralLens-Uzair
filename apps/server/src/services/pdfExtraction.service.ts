@@ -1,7 +1,13 @@
+
 import type {
   PDFDocumentProxy,
   PDFPageProxy,
 } from "pdfjs-dist/types/src/pdf.js";
+import {
+  DOMMatrix,
+  ImageData,
+  Path2D,
+} from "@napi-rs/canvas";
 
 export interface ExtractedPdfPage {
   pageNumber: number;
@@ -102,6 +108,7 @@ function formatPageText(items: readonly unknown[]): string {
   for (const item of positioned) {
     const currentLine = lines[lines.length - 1];
     const baselineTolerance = Math.max(2, Math.min(item.height, 12) * 0.3);
+
     if (
       !currentLine ||
       Math.abs(currentLine.y - item.y) > baselineTolerance
@@ -117,9 +124,11 @@ function formatPageText(items: readonly unknown[]): string {
     .map((item) => item.height)
     .filter((height) => height > 0)
     .sort((left, right) => left - right);
+
   const typicalHeight = heights.length
     ? heights[Math.floor(heights.length / 2)]
     : 10;
+
   const paragraphGap = Math.max(8, typicalHeight * 1.7);
   let previousY: number | null = null;
 
@@ -132,21 +141,27 @@ function formatPageText(items: readonly unknown[]): string {
       for (const item of line.items) {
         if (previousItem) {
           const gap = item.x - (previousItem.x + previousItem.width);
+
           if (gap > Math.max(10, previousItem.height * 1.5)) {
             output += "\t";
           } else if (gap > Math.max(1.5, previousItem.height * 0.12)) {
             output += " ";
           }
         }
+
         output += item.text;
         previousItem = item;
       }
 
       const normalizedLine = output
-        .replace(/[ \t]+/g, (spacing) => (spacing.includes("\t") ? "\t" : " "))
+        .replace(/[ \t]+/g, (spacing) =>
+          spacing.includes("\t") ? "\t" : " "
+        )
         .trim();
+
       const gap = previousY === null ? 0 : previousY - line.y;
       previousY = line.y;
+
       return {
         text: normalizedLine,
         separator: gap > paragraphGap ? "\n\n" : "\n",
@@ -170,7 +185,16 @@ export interface PdfPageReader {
 export async function openPdfPageReader(
   buffer: Buffer
 ): Promise<PdfPageReader> {
+  // Register Node.js canvas APIs before loading PDF.js.
+    const globals = globalThis as unknown as Record<string, unknown>;
+
+  globals.DOMMatrix ??= DOMMatrix;
+  globals.ImageData ??= ImageData;
+  globals.Path2D ??= Path2D;
+
+  // Keep PDF.js dynamically imported after polyfill registration.
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+
   const loadingTask = getDocument({
     data: new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength),
     isEvalSupported: false,
@@ -179,6 +203,7 @@ export async function openPdfPageReader(
   });
 
   let document: PDFDocumentProxy;
+
   try {
     document = await loadingTask.promise;
   } catch (error) {
@@ -190,6 +215,7 @@ export async function openPdfPageReader(
     for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
       let page: PDFPageProxy | undefined;
       let text: string;
+
       try {
         page = await document.getPage(pageNumber);
         const content = await page.getTextContent();
@@ -199,6 +225,7 @@ export async function openPdfPageReader(
       } finally {
         page?.cleanup();
       }
+
       yield { pageNumber, pageCount: document.numPages, text };
     }
   }

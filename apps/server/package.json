@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@google/genai": "^0.14.0",
+    "@napi-rs/canvas": "^0.1.100",
     "@supabase/supabase-js": "^2.49.1",
     "@virallens/shared": "*",
     "cors": "^2.8.5",
