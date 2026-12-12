@@ -1,6 +1,6 @@
-# ViralLens
+# Insighter
 
-ViralLens is an AI-powered document intelligence platform built from scratch using a TypeScript monorepo architecture. Users can securely manage private PDF documents; later phases will add indexing and question answering grounded in those documents using Retrieval-Augmented Generation (RAG).
+Insighter is an AI-powered document intelligence platform built from scratch using a TypeScript monorepo architecture. Users can securely manage private PDF documents; later phases will add indexing and question answering grounded in those documents using Retrieval-Augmented Generation (RAG).
 
 ---
 
