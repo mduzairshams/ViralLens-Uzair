@@ -329,6 +329,13 @@ export async function processUserDocument(
       );
     }
   } catch (error) {
+    console.error("[Insighter] Document extraction failed:", {
+      errorName: error instanceof Error ? error.name : "UnknownError",
+      errorMessage: error instanceof Error ? error.message : String(error),
+      errorStack: error instanceof Error ? error.stack : undefined,
+      documentId,
+    });
+
     processingError = error;
   }
 
@@ -468,7 +475,14 @@ export async function processUserDocument(
         "DOCUMENT_EMBEDDINGS_INCOMPLETE"
       );
     }
-  } catch (error) {
+    } catch (error) {
+    console.error("[Insighter] Document embedding failed:", {
+      errorName: error instanceof Error ? error.name : "UnknownError",
+      errorMessage: error instanceof Error ? error.message : String(error),
+      errorStack: error instanceof Error ? error.stack : undefined,
+      documentId,
+    });
+
     return setProcessingFailed(
       userId,
       documentId,
